@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="app-revision" content="__APP_REVISION__">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Мой чат</title>
+<link rel="stylesheet" href="/web/chat.css">
+
+<link rel="stylesheet" href="/web/appearance.css" id="appearance-styles">
+
+<script src="/web/theme-init.js"></script>
+
+<link rel="stylesheet" href="/web/studio.css" id="studio-css">
+
+</head>
+<body>
+<aside id="sidebar" aria-label="История чатов">
+  <div class="side-heading">
+    <span class="orbit-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <strong>Мой чат</strong>
+    <button id="closeSidebar" class="icon-button" aria-label="Закрыть историю"><span class="icon cross-icon" aria-hidden="true"></span></button>
+  </div>
+  <button id="newButton" class="primary"><span class="icon plus-icon" aria-hidden="true"></span> Новый чат</button>
+  <label class="chat-search"><span class="icon search-icon" aria-hidden="true"></span><input type="search" id="chatSearch" placeholder="Найти чат" aria-label="Найти чат по названию"></label>
+  <h2 class="side-label">История</h2>
+  <div id="chatList"></div>
+</aside>
+<div id="drawerShade" hidden></div>
+
+<main>
+  <header>
+    <button id="menuButton" class="icon-button" aria-label="История чатов" aria-controls="sidebar" aria-expanded="false"><span class="icon menu-icon" aria-hidden="true"></span></button>
+    <button id="modelButton" aria-haspopup="dialog" aria-controls="modelsModal"><span class="model-caption">Модель</span><strong id="modelName">Выбрать модель</strong></button>
+    <div class="spacer"></div>
+    <button id="settingsButton" class="icon-button" title="Настройки" aria-label="Настройки" aria-haspopup="dialog" aria-controls="settingsModal"><span class="icon sliders-icon" aria-hidden="true"></span><span class="settings-label">Настройки</span></button>
+  </header>
+
+  <div id="log"><div id="messages"></div></div>
+
+  <footer>
+    <div class="composer">
+      <label id="contextControl" hidden><input id="useImageHistory" type="checkbox"> Учитывать переписку</label>
+      <input id="fileInput" type="file" multiple hidden>
+      <div id="pending" class="pending"></div>
+      <div class="row compose-row">
+        <button id="attachButton" class="icon-button" aria-label="Прикрепить файл" title="Прикрепить файл"><span class="icon clip-icon" aria-hidden="true"></span></button>
+        <textarea id="input" rows="1" aria-label="Сообщение" placeholder="Напишите сообщение…"></textarea>
+        <button id="sendButton" class="primary icon-button" aria-label="Отправить" title="Отправить"><span class="icon send-icon" aria-hidden="true"></span></button>
+        <button id="stopButton" class="icon-button" aria-label="Остановить ответ" title="Остановить ответ" hidden><span class="icon stop-icon" aria-hidden="true"></span></button>
+      </div>
+    </div>
+    <div id="status" role="status"></div>
+  </footer>
+</main>
+
+<div id="modelsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modelsTitle" hidden>
+  <div class="card">
+    <div class="row">
+      <h3 id="modelsTitle">Модели</h3>
+      <div class="spacer"></div>
+      <button data-close="modelsModal">Закрыть</button>
+    </div>
+    <input id="modelSearch" type="search" aria-label="Поиск модели" placeholder="Найти модель или поставщика">
+    <div class="catalog-tools">
+      <div class="mode-tabs" role="group" aria-label="Тип модели">
+        <button type="button" data-model-type="all" aria-pressed="true">Все</button>
+        <button type="button" data-model-type="chat" aria-pressed="false">Текст</button>
+        <button type="button" data-model-type="images" aria-pressed="false">Изображения</button>
+      </div>
+    </div>
+    <details id="catalogFilters"><summary>Фильтры и сортировка</summary>
+    <div class="model-filters">
+      <select id="modelTierFilter" aria-label="Тариф моделей">
+        <option value="all">Basic и Plus</option>
+        <option value="Basic">Только Basic</option>
+        <option value="Plus">Только Plus</option>
+      </select>
+
+      <select id="modelSort" aria-label="Сортировка внутри групп">
+        <option value="version">Версии: новые номера выше</option>
+        <option value="name">Название: А–Я</option>
+        <option value="costAsc">Множитель: по возрастанию</option>
+        <option value="costDesc">Множитель: по убыванию</option>
+      </select>
+    </div>
+
+    <label class="check">
+      <input id="modelVariants" type="checkbox" checked>
+      Показывать варианты @cc, @main и другие
+    </label>
+    </details>
+    <div id="modelCount" class="meta" role="status"></div>
+    <div id="modelList"></div>
+  </div>
+</div>
+
+<div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-label="Настройки" hidden>
+  <div class="card">
+    <div class="row">
+      <h3>Настройки</h3><div class="spacer"></div>
+      <button data-close="settingsModal">Закрыть</button>
+    </div>
+    <nav class="settings-hub" aria-label="Разделы настроек">
+      <button type="button" data-hub="chat"><strong>Параметры чата</strong><small>Личность, контекст и температура</small></button>
+      <button type="button" data-hub="models"><strong>Модели</strong><small>Текст и изображения</small></button>
+      <button type="button" data-hub="key"><strong>Ключ API</strong><small>Подключение к шлюзу</small></button>
+      <button type="button" data-hub="appearance"><strong>Оформление</strong><small>Темы и размер интерфейса</small></button>
+      <button type="button" data-hub="studio"><strong>Студия</strong><small>Обои и стартовый экран</small></button>
+      <button type="button" id="updateApp"><strong>Обновить</strong><small>Проверить новую версию на GitHub</small></button>
+    </nav>
+    <p id="updateStatus" role="status" class="meta" hidden></p>
+    <div id="hubSectionBar" hidden><button type="button" id="hubHome">← К разделам</button></div>
+    <div id="hubChatPanel" data-hub-panel="chat" hidden>
+    <div class="row">
+      <select id="personaSelect"></select>
+      <button id="personaNew">+</button>
+      <button id="personaDelete">Удалить</button>
+    </div>
+    <label>Название</label><input id="personaName">
+    <label>Системный промпт</label>
+    <textarea id="personaPrompt" rows="5"></textarea>
+    <label>Обо мне</label><textarea id="aboutInput" rows="3"></textarea>
+
+    <label class="check">
+      <input id="formatHint" type="checkbox">
+      Подсказка форматирования для текстовых моделей
+    </label>
+    <label class="check">
+      <input id="autoTemperature" type="checkbox">
+      Температура по умолчанию
+    </label>
+    <label>Температура: <span id="temperatureValue"></span></label>
+    <input id="temperature" type="range" min="0" max="2" step="0.1">
+
+    <hr>
+    <label for="textHistory">Контекст текстовой модели</label>
+    <select id="textHistory">
+      <option value="all">Вся переписка</option>
+      <option value="recent">Последние 12 запросов</option>
+      <option value="current">Только текущий запрос</option>
+    </select>
+    <label for="imageContext">Контекст изображений в новых чатах</label>
+    <select id="imageContext">
+      <option value="history">Текст переписки и текущие вложения</option>
+      <option value="current">Только текущий запрос и его вложения</option>
+    </select>
+
+    </div>
+    <div id="hubKeyPanel" data-hub-panel="key" hidden>
+      <p id="keyVaultStatus" class="meta">Проверка состояния ключа…</p>
+      <label for="apiKeyInput">Введите API-ключ</label>
+      <input id="apiKeyInput" type="password" autocomplete="new-password">
+      <div class="row"><button id="saveApiKey">Зашифровать и сохранить</button><button id="deleteApiKey">Удалить ключ</button></div>
+      <p class="meta">Windows DPAPI · api_key.dpapi</p>
+    </div>
+  </div>
+</div>
+
+<div id="diagnosticModal" class="modal" role="dialog" aria-modal="true" aria-label="Диагностика" hidden>
+  <div class="card">
+    <div class="row">
+      <h3>Диагностика</h3><div class="spacer"></div>
+      <button id="copyDiagnostic">Копировать</button>
+      <button data-close="diagnosticModal">Закрыть</button>
+    </div>
+    <pre id="diagnosticText"></pre>
+  </div>
+</div>
+
+<div id="previewModal" class="modal" role="dialog" aria-modal="true" aria-label="Просмотр изображения" hidden>
+  <div class="card">
+    <div class="row">
+      <button id="downloadPreview">Скачать</button>
+      <button id="referencePreview">В референсы</button>
+      <div class="spacer"></div>
+      <button data-close="previewModal">Закрыть</button>
+    </div>
+    <img id="previewImage" alt="Изображение">
+    <p class="meta">
+      Для внешних URL скачивание может ограничиваться сервером.
+      Тогда используйте сохранение через меню браузера.
+    </p>
+  </div>
+</div>
+
+<script src="/web/history.js"></script>
+<script src="/web/stream.js"></script>
+<script src="/web/chat.js"></script>
+
+<script src="/web/appearance.js" id="appearance-script"></script>
+
+<script src="/web/studio.js" id="studio-js"></script>
+
+</body>
+</html>

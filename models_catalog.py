@@ -1,0 +1,170 @@
+"""Каталог из таблицы пользователя.
+
+Наличие модели в каталоге не подтверждает её доступность на шлюзе.
+Free, Pro и Not in public plans намеренно исключены.
+"""
+
+ROWS = """
+anthropic/claude-haiku-5.5|Chat|0.5|Basic
+anthropic/claude-haiku-5.5@cc|Chat|0.5|Basic
+anthropic/claude-sonnet-4.6|Chat|4|Plus
+anthropic/claude-sonnet-4.6@cc|Chat|4|Plus
+anthropic/claude-sonnet-5|Chat|6|Plus
+anthropic/claude-sonnet-5.5|Chat|6|Plus
+anthropic/claude-sonnet-5.5@cc|Chat|4|Plus
+anthropic/claude-sonnet-5.5@main|Chat|6|Plus
+anthropic/claude-sonnet-5@cc|Chat|4|Plus
+anthropic/claude-sonnet-5@main|Chat|6|Plus
+anthropic/claude-sonnet-5@muffin|Chat|6|Plus
+baai/bge-m3-embedding|Embeddings|0.1|Basic
+bytedance/seedream-5.0|Images|0.65|Basic
+deepseek/deepseek-v4-pro-0813|Chat|0.8|Basic
+deepseek/deepseek-v4.1-flash-1017|Chat|1|Basic
+deepseek/deepseek-v4.1-flash-1017-fast|Chat|2|Basic
+deepseek/deepseek-v4.1-flash-1017-latency|Chat|2|Basic
+deepseek/deepseek-v4.1-flash-1017@free|Chat|0|Basic
+deepseek/deepseek-v4.1-flash-1017@main|Chat|1|Basic
+deepseek/deepseek-v4.1-flash-1017@uncensored|Chat|1.5|Basic
+google/gemini-2.5-pro|Chat|4|Plus
+google/gemini-3-pro-image|Images|25|Plus
+google/gemini-3.1-flash-image-preview|Images|17.5|Plus
+google/gemini-3.1-flash-lite-image|Images|8.75|Basic
+google/gemini-3.1-pro-preview|Chat|5|Plus
+google/gemini-3.5-flash-lite|Chat|1|Basic
+google/gemini-3.6-flash|Chat|2.75|Basic
+google/gemini-3.7-flash|Chat|1.4|Basic
+google/gemini-3.8-flash|Chat|1.4|Basic
+google/gemini-3.8-flash-tts|Chat|3.4|Basic
+google/gemini-4-argon|Chat|4.5|Plus
+google/gemini-4-argon@direct|Chat|6|Plus
+google/gemini-4-argon@test|Chat|4.5|Plus
+google/gemini-4-carbon|Chat|4.5|Plus
+google/gemini-4-carbon@direct|Chat|6|Plus
+google/gemini-4-carbon@test|Chat|4.5|Plus
+google/gemini-4-hydrogen|Chat|2.25|Basic
+google/gemini-4-hydrogen@ag|Chat|3|Basic
+google/gemini-4-hydrogen@test|Chat|2.25|Basic
+google/gemini-4-neon|Chat|6|Plus
+google/gemini-4-neon@test|Chat|6|Plus
+google/gemma-4-26b-a4b-it|Chat|0.8|Basic
+google/gemma-4-31b-it|Chat|0.8|Basic
+google/nano-banana-2.1|Images|8.75|Basic
+minimax/minimax-m3|Chat|1|Basic
+minimax/minimax-m3.1-flash|Chat|0.5|Basic
+mistralai/mistral-large-4|Chat|1.75|Basic
+moonshotai/kimi-k2.6|Chat|1.5|Basic
+moonshotai/kimi-k2.7-code|Chat|1.65|Basic
+moonshotai/kimi-k3|Chat|6|Plus
+moonshotai/kimi-k3-fw|Chat|4|Basic
+moonshotai/kimi-k3.1-pro|Chat|4|Plus
+moonshotai/kimi-k3.1-pro-latency|Chat|3|Basic
+novelai/nai-diffusion-4-5-curated|Images|5|Basic
+novelai/nai-diffusion-4-5-full|Images|5|Basic
+novelai/nai-diffusion-4-full|Images|5|Basic
+novelai/nai-diffusion-5-curated|Images|15.5|Basic
+novelai/nai-diffusion-5-full|Images|15.5|Basic
+openai/gpt-5.6-luna|Chat|0|Basic
+openai/gpt-5.6-luna@main|Chat|0|Basic
+openai/gpt-5.6-luna@std|Chat|0|Basic
+openai/gpt-5.6-sol|Chat|5|Plus
+openai/gpt-5.6-sol@std|Chat|5|Plus
+openai/gpt-5.6-terra|Chat|2|Plus
+openai/gpt-5.6-terra@main|Chat|2|Plus
+openai/gpt-5.6-terra@std|Chat|2|Plus
+openai/gpt-6-astra|Chat|10|Plus
+openai/gpt-6-astra@std|Chat|10|Plus
+openai/gpt-6-sol|Chat|2|Basic
+openai/gpt-6-sol@std|Chat|2|Basic
+openai/gpt-6.1-sol|Chat|2|Basic
+openai/gpt-6.1-sol@main|Chat|2|Basic
+openai/gpt-6.1-sol@std|Chat|2|Basic
+openai/gpt-6.1-terra|Chat|1|Basic
+openai/gpt-6.1-terra@std|Chat|1|Basic
+openai/gpt-6.2-astra|Chat|10|Plus
+openai/gpt-6.2-astra@main|Chat|10|Plus
+openai/gpt-6.2-astra@std|Chat|10|Plus
+openai/gpt-6.2-sol|Chat|2|Basic
+openai/gpt-6.2-sol@main|Chat|2|Basic
+openai/gpt-6.2-sol@std|Chat|2|Basic
+openai/gpt-image-2.5-flare|Images|27.5|Plus
+openai/gpt-image-2.5-sunburst|Images|27.5|Plus
+openai/gpt-image-2.6-flare|Images|27.5|Plus
+openai/gpt-image-2.6-sunburst|Images|27.5|Plus
+perplexity/pplx-decider-flash-v1.2|System One|0.1|Basic
+perplexity/pplx-decider-v1.2|System One|0.2|Basic
+perplexity/sonar|Chat|1.25|Basic
+perplexity/sonar-pro|Chat|4.75|Plus
+perplexity/sonar-reasoning-pro|Chat|3.25|Basic
+qwen/qwen3-embedding-8b|Embeddings|0.1|Basic
+qwen/qwen3.8-2.4t-a95b|Chat|1.5|Basic
+qwen/qwen3.8-max|Chat|1.5|Basic
+qwen/qwen4-max|Chat|2.5|Basic
+thinkingmachines/inkling|Chat|2|Basic
+typesafe/jev-latest|System One|0.2|Basic
+x-ai/grok-4.20-non-reasoning|Chat|1.5|Basic
+x-ai/grok-4.20-reasoning|Chat|1.5|Basic
+x-ai/grok-4.3|Chat|1.5|Basic
+x-ai/grok-4.5|Chat|2|Basic
+x-ai/grok-4.6|Chat|2|Basic
+x-ai/grok-4.7|Chat|2|Basic
+x-ai/grok-imagine-image-2.0|Images|0.5|Basic
+xiaomi/mimo-v2.6-flash|Chat|0.7|Basic
+xiaomi/mimo-v2.6-pro|Chat|1|Basic
+z-ai/glm-5.1|Chat|2|Basic
+z-ai/glm-5.2|Chat|2|Basic
+z-ai/glm-5.3|Chat|2|Basic
+z-ai/glm-5.3-flashx|Chat|1.5|Basic
+z-ai/glm-5.3-latency|Chat|2|Basic
+z-ai/glm-5.3@main|Chat|2|Basic
+z-ai/glm-5.4|Chat|2|Basic
+"""
+
+
+def load_catalog():
+    records = []
+    seen = set()
+
+    for line in ROWS.strip().splitlines():
+        identifier, kind, multiplier, tier = line.strip().split("|")
+
+        if tier not in ("Basic", "Plus"):
+            raise ValueError("Недопустимый тариф: " + tier)
+
+        if identifier in seen:
+            raise ValueError("Повтор модели: " + identifier)
+        seen.add(identifier)
+
+        provider, name = identifier.split("/", 1)
+        base, separator, variant = name.partition("@")
+
+        records.append({
+            "id": identifier,
+            "name": name,
+            "base": base,
+            "provider": provider,
+            "variant": variant if separator else "",
+            "type": kind,
+            "mult": float(multiplier),
+            "tier": tier,
+            "img": kind == "Images",
+            "available": None,
+        })
+
+    return records
+
+
+CATALOG = load_catalog()
+
+# Только типы, для которых в интерфейсе реализована отправка.
+MODELS = [
+    record for record in CATALOG
+    if record["type"] in ("Chat", "Images")
+]
+MODEL_MAP = {record["id"]: record for record in MODELS}
+IMG_IDS = {record["id"] for record in MODELS if record["img"]}
+
+
+def default_image_route(identifier):
+    # Предположения интерфейса, не сведения о возможностях шлюза.
+    # Любую image-модель можно переопределить через CHAT_IMAGE_ROUTES.
+    return "chat" if identifier.startswith("google/") else "images"

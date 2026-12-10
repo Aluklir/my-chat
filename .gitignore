@@ -1,0 +1,14 @@
+# Личные данные и ключи
+/chat_data/
+*.dpapi
+*.dpapi.tmp
+.env
+.env.*
+*.pem
+*.key
+
+# Локальные файлы Python и архивы сборки
+__pycache__/
+*.py[cod]
+.venv/
+*.zip
