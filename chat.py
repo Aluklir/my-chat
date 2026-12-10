@@ -55,7 +55,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from app_update import UpdateError, revision, update
-from key_vault import load_key, save_key, delete_key
+from key_vault import STORAGE_KIND, key_path, load_key, save_key, delete_key
 from image_context import image_prompt
 from attachment_store import (
     AttachmentStore,
@@ -73,7 +73,7 @@ from attachment_store import (
 # ----------------------------------------------------------------------
 
 ROOT = Path(__file__).resolve().parent
-KEY_PATH = str(ROOT / "api_key.dpapi")
+KEY_PATH = key_path(ROOT)
 ENV_KEY = os.environ.get("ROUTMY_API_KEY", "").strip()
 API_KEY = ENV_KEY or load_key(KEY_PATH)
 WEB_TYPES = {
@@ -1039,6 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, {
                 "configured": bool(API_KEY),
                 "source": "environment" if ENV_KEY else "vault" if API_KEY else "none",
+                "storage": STORAGE_KIND,
             })
 
         if path == "/api/settings":

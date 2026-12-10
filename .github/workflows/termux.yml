@@ -1,0 +1,34 @@
+name: Termux update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.py'
+      - 'web/**'
+      - 'tests/**'
+      - '.github/workflows/termux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Test the published update in Termux
+        env:
+          REVISION: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          docker run --rm termux/termux-docker:x86_64 bash -ec '
+            apt-get update
+            apt-get install -y git python
+            cd "$HOME"
+            git clone "https://github.com/$1.git" my-chat
+            cd my-chat
+            git checkout --detach "$2"
+            CHAT_TEST_PREVIOUS_REVISION=$(git rev-parse HEAD^) python -B -m unittest discover -s tests -v
+          ' bash "$REPOSITORY" "$REVISION"

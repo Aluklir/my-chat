@@ -1,7 +1,19 @@
-"""Windows DPAPI-backed storage for the local API credential."""
+"""Local API credential storage for Windows and Termux."""
 
 import os
+from pathlib import Path
+import stat
 import sys
+import tempfile
+
+
+STORAGE_KIND = "dpapi" if sys.platform == "win32" else "private_file"
+
+
+def key_path(root):
+    if STORAGE_KIND == "dpapi":
+        return root / "api_key.dpapi"
+    return Path.home() / ".my-chat" / "api.key"
 
 
 if sys.platform == "win32":
@@ -26,8 +38,6 @@ if sys.platform == "win32":
 
 
 def _dpapi(data, protect):
-    if sys.platform != "win32":
-        raise OSError("Encrypted API-key storage requires Windows DPAPI")
     source, source_buffer = _blob(data)
     target = DATA_BLOB()
     if protect:
@@ -43,27 +53,52 @@ def _dpapi(data, protect):
         kernel32.LocalFree(target.pbData)
 
 
+def _check_private_directory(directory):
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise OSError("Для ключа нужна личная папка ~/.my-chat с правами 700.")
+
+
 def save_key(path, key):
-    encrypted = _dpapi(key.encode("utf-8"), True)
-    temporary = path + ".tmp"
-    with open(temporary, "wb") as stream:
-        stream.write(b"LCK1" + encrypted)
-    os.replace(temporary, path)
+    path = Path(path)
+    data = key.encode("utf-8")
+    if STORAGE_KIND == "dpapi":
+        data = b"LCK1" + _dpapi(data, True)
+    else:
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        _check_private_directory(path.parent)
+    # mkstemp creates a private file (0600 on POSIX) before any key bytes are written.
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".my-chat-", suffix=".key")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def load_key(path):
+    path = Path(path)
     try:
-        with open(path, "rb") as stream:
-            data = stream.read()
-        if not data.startswith(b"LCK1"):
-            return ""
-        return _dpapi(data[4:], False).decode("utf-8")
+        if STORAGE_KIND == "private_file":
+            _check_private_directory(path.parent)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    return ""
+                return stream.read().decode("utf-8")
+        data = path.read_bytes()
+        return _dpapi(data[4:], False).decode("utf-8") if data.startswith(b"LCK1") else ""
     except (OSError, UnicodeError):
         return ""
 
 
 def delete_key(path):
+    path = Path(path)
     try:
-        os.remove(path)
+        if STORAGE_KIND == "private_file":
+            _check_private_directory(path.parent)
+        path.unlink()
     except FileNotFoundError:
         pass

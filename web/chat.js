@@ -1751,7 +1751,15 @@ $("#copyDiagnostic").onclick = async () => {
 
 async function refreshKeyStatus() {
   const result = await api("/api/key-status");
-  $("#keyVaultStatus").textContent = result.configured ? "API-ключ настроен (" + result.source + ")." : "API-ключ не настроен.";
+  const sources = {
+    environment: "Сейчас используется ключ из переменной ROUTMY_API_KEY. Она имеет приоритет перед сохранённым ключом.",
+    vault: "Используется сохранённый ключ.",
+    none: "API-ключ не настроен."
+  };
+  $("#keyVaultStatus").textContent = sources[result.source];
+  $("#keyStorageInfo").textContent = result.storage === "private_file"
+    ? "Ключ хранится открытым текстом в ~/.my-chat/api.key. Читать и менять файл может только владелец."
+    : "Windows шифрует сохранённый ключ через DPAPI для вашей учётной записи.";
 }
 $("#saveApiKey").onclick = async () => {
   const key = $("#apiKeyInput").value;
@@ -1759,7 +1767,7 @@ $("#saveApiKey").onclick = async () => {
   try {
     await api("/api/key", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key})});
     $("#apiKeyInput").value = "";
-    notice("Ключ зашифрован и сохранён.");
+    notice("Ключ сохранён.");
     await refreshKeyStatus();
   } catch (error) { notice(error.message); }
 };
