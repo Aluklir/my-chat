@@ -315,6 +315,57 @@ def error_text(raw):
     return safe_detail(text)
 
 
+WEB_TRIGGER_RE = re.compile(
+    r"(?:\bнайди\b|\bнайти\b|\bпоищи\b|\bпоиск\b|\bsearch\b|"
+    r"последн(?:ие|их)|сейчас|сегодня|текущ(?:ая|ие|ую)|новост|цена|"
+    r"погода|курс валют|расписани|версия|обновлени|актуальн)",
+    re.I,
+)
+
+
+def wants_web_search(messages):
+    """Определяет запросы, для которых нужны свежие данные из сети."""
+    latest = next(
+        (item.get("content", "") for item in reversed(messages)
+         if item.get("role") == "user" and isinstance(item.get("content"), str)),
+        "",
+    )
+    return bool(WEB_TRIGGER_RE.search(latest))
+
+
+def fetch_web_results(query):
+    url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
+        "q": query, "format": "json", "no_html": 1,
+        "skip_disambig": 1,
+    })
+    request = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        data = json.loads(read_limited(response, 2 * 1024 * 1024))
+    items = []
+    abstract = data.get("AbstractText") if isinstance(data, dict) else ""
+    if abstract:
+        items.append({"title": data.get("Heading") or query,
+                      "url": data.get("AbstractURL") or "",
+                      "snippet": abstract})
+    def collect(values):
+        for value in values if isinstance(values, list) else []:
+            if not isinstance(value, dict):
+                continue
+            if value.get("FirstURL") and value.get("Text"):
+                items.append({"title": value["Text"].split(" - ", 1)[0],
+                              "url": value["FirstURL"],
+                              "snippet": value["Text"]})
+            collect(value.get("Topics"))
+    collect(data.get("RelatedTopics") if isinstance(data, dict) else [])
+    unique = []
+    seen = set()
+    for item in items:
+        if item["url"] in seen or not item["url"]:
+            continue
+        seen.add(item["url"]); unique.append(item)
+    return unique[:8]
+
+
 def read_limited(response, limit=MAX_UPSTREAM):
     content = response.read(limit + 1)
     if len(content) > limit:
@@ -1625,6 +1676,34 @@ class Handler(BaseHTTPRequestHandler):
                 )
 
             messages = prepare_messages(body.get("messages"))
+
+            web_context = []
+            if model not in IMG_IDS and wants_web_search(messages):
+                try:
+                    latest_query = next(
+                        item.get("content", "") for item in reversed(messages)
+                        if item.get("role") == "user" and isinstance(item.get("content"), str)
+                    )
+                    web_context = fetch_web_results(latest_query)
+                except Exception as exc:
+                    print("[web-search] %s" % safe_detail(exc, 500), flush=True)
+
+                if web_context:
+                    sources = "\n\n".join(
+                        "[%d] %s\n%s\nИсточник: %s" % (
+                            index, item.get("title", "Без названия"),
+                            item.get("snippet", ""), item.get("url", "")
+                        )
+                        for index, item in enumerate(web_context, 1)
+                    )
+                    messages.insert(0, {
+                        "role": "system",
+                        "content": (
+                            "Для ответа используй свежие результаты веб-поиска ниже. "
+                            "Отделяй факты из источников от предположений и указывай ссылки."
+                            "\n\n" + sources
+                        ),
+                    })
 
             temperature = body.get("temperature")
             if temperature is not None:
