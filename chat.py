@@ -36,6 +36,7 @@ Windows PowerShell:
 import argparse
 import base64
 import binascii
+import html as html_lib
 import ipaddress
 import json
 import math
@@ -356,29 +357,80 @@ def wants_web_search(messages):
 
 
 def fetch_web_results(query):
-    url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
-        "q": query, "format": "json", "no_html": 1,
-        "skip_disambig": 1,
-    })
-    request = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(request, timeout=15) as response:
-        data = json.loads(read_limited(response, 2 * 1024 * 1024))
     items = []
-    abstract = data.get("AbstractText") if isinstance(data, dict) else ""
-    if abstract:
-        items.append({"title": data.get("Heading") or query,
-                      "url": data.get("AbstractURL") or "",
-                      "snippet": abstract})
-    def collect(values):
-        for value in values if isinstance(values, list) else []:
-            if not isinstance(value, dict):
-                continue
-            if value.get("FirstURL") and value.get("Text"):
-                items.append({"title": value["Text"].split(" - ", 1)[0],
-                              "url": value["FirstURL"],
-                              "snippet": value["Text"]})
-            collect(value.get("Topics"))
-    collect(data.get("RelatedTopics") if isinstance(data, dict) else [])
+    try:
+        url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
+            "q": query, "format": "json", "no_html": 1,
+            "skip_disambig": 1,
+        })
+        request = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(request, timeout=12) as response:
+            data = json.loads(read_limited(response, 2 * 1024 * 1024))
+        abstract = data.get("AbstractText") if isinstance(data, dict) else ""
+        if abstract:
+            items.append({"title": data.get("Heading") or query,
+                          "url": data.get("AbstractURL") or "",
+                          "snippet": abstract})
+        def collect(values):
+            for value in values if isinstance(values, list) else []:
+                if not isinstance(value, dict):
+                    continue
+                if value.get("FirstURL") and value.get("Text"):
+                    items.append({"title": value["Text"].split(" - ", 1)[0],
+                                  "url": value["FirstURL"],
+                                  "snippet": value["Text"]})
+                collect(value.get("Topics"))
+        collect(data.get("RelatedTopics") if isinstance(data, dict) else [])
+    except Exception as exc:
+        print("[web-search] instant endpoint failed: %s" % safe_detail(exc, 300), flush=True)
+
+    if not items:
+        try:
+            html_url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
+            request = urllib.request.Request(html_url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(request, timeout=12) as response:
+                page = read_limited(response, 4 * 1024 * 1024).decode("utf-8", "replace")
+            links = re.findall(
+                r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+                page, re.I | re.S,
+            )
+            snippets = re.findall(
+                r'<a[^>]+class="result__snippet[^"]*"[^>]*>(.*?)</a>',
+                page, re.I | re.S,
+            )
+            for index, (href, title) in enumerate(links[:8]):
+                parsed = urllib.parse.urlsplit(href)
+                values = urllib.parse.parse_qs(parsed.query)
+                target = values.get("uddg", [href])[0]
+                clean_title = html_lib.unescape(re.sub(r"<[^>]+>", "", title)).strip()
+                clean_snippet = html_lib.unescape(re.sub(r"<[^>]+>", "", snippets[index] if index < len(snippets) else "")).strip()
+                items.append({"title": clean_title, "url": target, "snippet": clean_snippet})
+        except Exception as exc:
+            print("[web-search] html endpoint failed: %s" % safe_detail(exc, 300), flush=True)
+
+    if not items:
+        bing_url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query})
+        request = urllib.request.Request(bing_url, headers={"User-Agent": UA, "Accept-Language": "ru,en;q=0.8"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            page = read_limited(response, 5 * 1024 * 1024).decode("utf-8", "replace")
+        pattern = re.compile(
+            r'<li[^>]+class="b_algo"[^>]*>.*?<h2>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?</h2>.*?(?:<p[^>]*>(.*?)</p>)?',
+            re.I | re.S,
+        )
+        for href, title, snippet in pattern.findall(page)[:8]:
+            href = html_lib.unescape(href)
+            redirect = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("u", [href])[0]
+            if redirect.startswith("a1"):
+                try:
+                    import base64 as _base64
+                    redirect = _base64.b64decode(redirect[2:] + "===").decode("utf-8")
+                except Exception:
+                    pass
+            items.append({
+                "title": html_lib.unescape(re.sub(r"<[^>]+>", "", title)).strip(),
+                "url": redirect,
+                "snippet": html_lib.unescape(re.sub(r"<[^>]+>", "", snippet)).strip(),
+            })
     unique = []
     seen = set()
     for item in items:

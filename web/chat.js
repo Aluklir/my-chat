@@ -668,17 +668,7 @@ function openModels(mode="select", type="all") {
   if (type!=="all") $("#modelTierFilter").value = "all";
   $("#modelsModal").hidden = false;
   renderModelList();
-  refreshModelStatus();
   (touchKeyboard.matches ? $("#modelsModal [data-close]") : $("#modelSearch")).focus();
-}
-
-async function refreshModelStatus() {
-  try {
-    const status = await api("/api/models/status");
-    const stamp = status.updated ? new Date(status.updated * 1000).toLocaleString() : "";
-    $("#modelLiveStatus").textContent = (status.source === "live" ? "Автообновление" : "Кэш") +
-      " · " + status.count + " моделей" + (stamp ? " · " + stamp : "");
-  } catch (error) { $("#modelLiveStatus").textContent = error.message; }
 }
 
 const modelCollator = new Intl.Collator("ru", {
@@ -833,14 +823,11 @@ function renderModelList() {
       pick.className = "model-pick";
 
       const description = [
-        model.tier,
         "×" + model.mult,
         model.plan && model.plan !== "Unknown" ? "тариф: " + model.plan : "тариф: нет данных",
-        model.daily_tokens ? "лимит: " + formatTokenCount(model.daily_tokens) + " токенов/день" : "лимит: нет данных",
         model.context_tokens ? "контекст: " + formatTokenCount(model.context_tokens) : "контекст: нет данных",
         model.max_output_tokens ? "ответ: до " + formatTokenCount(model.max_output_tokens) : "",
         model.available === false ? "недоступна для текущего ключа" : "",
-        model.available===false ? "нет в каталоге шлюза" : ""
       ].filter(Boolean).join(" · ");
 
       pick.innerHTML =
