@@ -172,7 +172,7 @@ def default_image_route(identifier):
     return "chat" if identifier.startswith("google/") else "images"
 
 
-def records_from_api(entries, previous=None):
+def records_from_api(entries, previous=None, plan_info=None):
     """Преобразует живой ответ /models в безопасный каталог интерфейса.
 
     Шлюзы OpenAI-совместимого типа возвращают разные дополнительные поля,
@@ -181,6 +181,7 @@ def records_from_api(entries, previous=None):
     в model-info, а в чат попадают текстовые и image-модели.
     """
     previous = previous or {}
+    plan_info = plan_info or {}
     result = []
     seen = set()
     for entry in entries if isinstance(entries, list) else []:
@@ -191,16 +192,27 @@ def records_from_api(entries, previous=None):
             continue
         seen.add(identifier)
         blob = json.dumps(entry, ensure_ascii=False).lower()
+        endpoints = entry.get("endpoints") if isinstance(entry.get("endpoints"), list) else []
+        endpoint_text = " ".join(str(item).lower() for item in endpoints)
         kind = str(entry.get("type") or entry.get("model_type") or "").lower()
-        if any(word in blob or word in kind for word in ("embedding", "embed")):
+        if any(word in endpoint_text or word in blob or word in kind for word in ("embedding", "embed")):
             model_type = "Embeddings"
-        elif any(word in blob or word in kind for word in ("image", "vision", "diffusion")):
+        elif any(word in endpoint_text or word in blob or word in kind for word in ("image", "vision", "diffusion")):
             model_type = "Images"
-        elif any(word in blob or word in kind for word in ("video", "audio", "tts", "speech")):
+        elif any(word in endpoint_text or word in blob or word in kind for word in ("video", "audio", "tts", "speech", "systemone")):
             model_type = "Other"
         else:
             model_type = "Chat"
+        provider, name = identifier.split("/", 1)
+        base, separator, variant = name.partition("@")
         known = previous.get(identifier) or MODEL_MAP.get(identifier)
+        route = entry.get("route") if isinstance(entry.get("route"), dict) else {}
+        plan = (
+            plan_info.get(identifier)
+            or plan_info.get(route.get("base_model"))
+            or plan_info.get(base)
+            or {}
+        )
         limits = entry.get("limits") if isinstance(entry.get("limits"), dict) else {}
         context_tokens = (
             entry.get("context_length") or entry.get("context_window")
@@ -220,14 +232,22 @@ def records_from_api(entries, previous=None):
                 return None
         context_tokens = token_number(context_tokens)
         output_tokens = token_number(output_tokens)
-        provider, name = identifier.split("/", 1)
-        base, separator, variant = name.partition("@")
+        multiplier = entry.get("token_multiplier")
+        try:
+            multiplier = float(multiplier)
+        except (TypeError, ValueError):
+            multiplier = float(known.get("mult", 0)) if known else 0.0
+        available = entry.get("is_available")
+        if not isinstance(available, bool):
+            available = True
         result.append({
             "id": identifier, "name": name, "base": base,
             "provider": provider, "variant": variant if separator else "",
-            "type": model_type, "mult": float(known.get("mult", 0)) if known else 0.0,
-            "tier": known.get("tier", "Unknown") if known else "Unknown",
-            "img": model_type == "Images", "available": True,
+            "type": model_type, "mult": multiplier,
+            "tier": plan.get("plan") or (known.get("tier", "Unknown") if known else "Unknown"),
+            "plan": plan.get("plan") or (known.get("tier") if known else "Unknown"),
+            "daily_tokens": plan.get("daily_tokens"),
+            "img": model_type == "Images", "available": available,
             "live": True,
             "context_tokens": context_tokens or (known or {}).get("context_tokens"),
             "max_output_tokens": output_tokens or (known or {}).get("max_output_tokens"),

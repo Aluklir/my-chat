@@ -151,6 +151,8 @@ MODEL_CACHE = os.path.join(DATA, "models-cache.json")
 MODEL_LOCK = threading.RLock()
 MODEL_LAST_REFRESH = 0.0
 MODEL_SOURCE = "bundled"
+PUBLIC_MODELS_URL = "https://rout.my/api/public/models"
+PUBLIC_PLANS_URL = "https://rout.my/api/public/landing/plans"
 
 def _read_model_cache():
     try:
@@ -184,7 +186,27 @@ def refresh_models(force=False):
             if not isinstance(entries, list):
                 raise ValueError("Неизвестный формат /models")
             old = {item.get("id"): item for item in MODELS if isinstance(item, dict)}
-            live = records_from_api(entries, old)
+            plan_info = {}
+            try:
+                public_request = urllib.request.Request(PUBLIC_MODELS_URL, headers={"User-Agent": UA})
+                with urllib.request.urlopen(public_request, timeout=15) as response:
+                    public_data = json.loads(read_limited(response, 4 * 1024 * 1024))
+                plans_request = urllib.request.Request(PUBLIC_PLANS_URL, headers={"User-Agent": UA})
+                with urllib.request.urlopen(plans_request, timeout=15) as response:
+                    plans_data = json.loads(read_limited(response, 2 * 1024 * 1024))
+                ranks = {item.get("rank"): item for item in plans_data.get("plans", []) if isinstance(item, dict)}
+                public_models = public_data.get("models", []) if isinstance(public_data, dict) else []
+                for item in public_models:
+                    if not isinstance(item, dict) or not item.get("name"):
+                        continue
+                    plan = ranks.get(item.get("min_plan_rank"), {})
+                    plan_info[item["name"]] = {
+                        "plan": plan.get("title") or "Unknown",
+                        "daily_tokens": plan.get("daily_tokens"),
+                    }
+            except Exception as exc:
+                print("[models] public plan data unavailable: %s" % safe_detail(exc, 300), flush=True)
+            live = records_from_api(entries, old, plan_info)
             usable = [item for item in live if item.get("type") in ("Chat", "Images")]
             if usable:
                 MODELS = usable

@@ -835,8 +835,11 @@ function renderModelList() {
       const description = [
         model.tier,
         "×" + model.mult,
-        model.context_tokens ? "контекст: " + formatTokenCount(model.context_tokens) + " токенов" : "токены: нет данных",
+        model.plan && model.plan !== "Unknown" ? "тариф: " + model.plan : "тариф: нет данных",
+        model.daily_tokens ? "лимит: " + formatTokenCount(model.daily_tokens) + " токенов/день" : "лимит: нет данных",
+        model.context_tokens ? "контекст: " + formatTokenCount(model.context_tokens) : "контекст: нет данных",
         model.max_output_tokens ? "ответ: до " + formatTokenCount(model.max_output_tokens) : "",
+        model.available === false ? "недоступна для текущего ключа" : "",
         model.available===false ? "нет в каталоге шлюза" : ""
       ].filter(Boolean).join(" · ");
 

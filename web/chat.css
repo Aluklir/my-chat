@@ -181,11 +181,11 @@ footer{padding:10px 14px}
 .card .check{display:flex;gap:8px;align-items:center}
 .check input{width:auto}
 #modelList{max-height:62vh;overflow:auto;margin-top:10px}
-.model-row{display:flex;gap:5px;padding:4px;border-radius:8px}
+.model-row{display:flex;gap:7px;padding:6px 4px;border-radius:8px;align-items:flex-start}
 .model-row.selected{background:#283c59}
 .model-pick{flex:1;text-align:left;background:transparent;border-color:transparent;min-width:0}
-.model-pick span{display:block;overflow-wrap:anywhere}
-.model-pick small{display:block;color:var(--dim)}
+.model-pick span{display:block;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}
+.model-pick small{display:block;color:var(--dim);line-height:1.45;white-space:normal;overflow-wrap:anywhere}
 .star{color:#ffda83;background:transparent;border:0;font-size:20px}
 .section{font-size:12px;color:var(--dim);padding:12px 8px 4px}
 #diagnosticText{
@@ -228,4 +228,17 @@ select:focus-visible{
 }
 @media(max-width:520px){
  .model-filters{grid-template-columns:1fr}
+ .modal{padding:7px;align-items:stretch}
+ #modelsModal .card{width:100%;max-height:100%;padding:14px 12px;border-radius:12px}
+ #modelsModal .card>.row{position:sticky;top:-14px;z-index:3;background:var(--panel);padding:4px 0 10px}
+ #modelsModal h3{font-size:22px}
+ #modelsModal [data-close]{padding:7px 10px}
+ #modelSearch{font-size:16px}
+ #modelList{max-height:none;overflow:visible}
+ .model-row{padding:9px 2px;gap:3px}
+ .model-pick{padding:5px 4px}
+ .model-pick span{font-size:15px}
+ .model-pick small{font-size:12px}
+ .star{padding:5px 7px;font-size:22px}
+ .section{padding:14px 3px 5px}
 }
