@@ -4,6 +4,8 @@
 Free, Pro и Not in public plans намеренно исключены.
 """
 
+import json
+
 ROWS = """
 anthropic/claude-haiku-5.5|Chat|0.5|Basic
 anthropic/claude-haiku-5.5@cc|Chat|0.5|Basic
@@ -168,3 +170,45 @@ def default_image_route(identifier):
     # Предположения интерфейса, не сведения о возможностях шлюза.
     # Любую image-модель можно переопределить через CHAT_IMAGE_ROUTES.
     return "chat" if identifier.startswith("google/") else "images"
+
+
+def records_from_api(entries, previous=None):
+    """Преобразует живой ответ /models в безопасный каталог интерфейса.
+
+    Шлюзы OpenAI-совместимого типа возвращают разные дополнительные поля,
+    поэтому тип определяется по нескольким распространённым признакам.
+    Неподдерживаемые сейчас embedding/video/audio записи сохраняются только
+    в model-info, а в чат попадают текстовые и image-модели.
+    """
+    previous = previous or {}
+    result = []
+    seen = set()
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        identifier = entry["id"].strip()
+        if not identifier or identifier in seen or "/" not in identifier:
+            continue
+        seen.add(identifier)
+        blob = json.dumps(entry, ensure_ascii=False).lower()
+        kind = str(entry.get("type") or entry.get("model_type") or "").lower()
+        if any(word in blob or word in kind for word in ("embedding", "embed")):
+            model_type = "Embeddings"
+        elif any(word in blob or word in kind for word in ("image", "vision", "diffusion")):
+            model_type = "Images"
+        elif any(word in blob or word in kind for word in ("video", "audio", "tts", "speech")):
+            model_type = "Other"
+        else:
+            model_type = "Chat"
+        known = previous.get(identifier) or MODEL_MAP.get(identifier)
+        provider, name = identifier.split("/", 1)
+        base, separator, variant = name.partition("@")
+        result.append({
+            "id": identifier, "name": name, "base": base,
+            "provider": provider, "variant": variant if separator else "",
+            "type": model_type, "mult": float(known.get("mult", 0)) if known else 0.0,
+            "tier": known.get("tier", "Unknown") if known else "Unknown",
+            "img": model_type == "Images", "available": True,
+            "live": True,
+        })
+    return result

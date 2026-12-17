@@ -142,7 +142,68 @@ from models_catalog import (
     MODEL_MAP,
     IMG_IDS,
     default_image_route,
+    records_from_api,
 )
+
+# Живой каталог моделей. Последний успешный ответ сохраняется, поэтому запуск
+# продолжает работать даже при временной недоступности шлюза.
+MODEL_CACHE = os.path.join(DATA, "models-cache.json")
+MODEL_LOCK = threading.RLock()
+MODEL_LAST_REFRESH = 0.0
+MODEL_SOURCE = "bundled"
+
+def _read_model_cache():
+    try:
+        value = read_json(MODEL_CACHE, {})
+        return value if isinstance(value, dict) else {}
+    except Exception:
+        return {}
+
+def _write_model_cache(payload):
+    try:
+        write_json(MODEL_CACHE, payload)
+    except OSError:
+        pass
+
+def refresh_models(force=False):
+    global MODELS, MODEL_MAP, IMG_IDS, MODEL_LAST_REFRESH, MODEL_SOURCE
+    now = time.time()
+    with MODEL_LOCK:
+        if not force and MODEL_LAST_REFRESH:
+            return MODELS
+        try:
+            request = urllib.request.Request(
+                BASE + "/models", headers={"User-Agent": UA}, method="GET"
+            )
+            if API_KEY:
+                request.add_header("Authorization", "Bearer " + API_KEY)
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = read_limited(response, 10 * 1024 * 1024)
+            value = json.loads(raw)
+            entries = value.get("data", []) if isinstance(value, dict) else []
+            if not isinstance(entries, list):
+                raise ValueError("Неизвестный формат /models")
+            old = {item.get("id"): item for item in MODELS if isinstance(item, dict)}
+            live = records_from_api(entries, old)
+            usable = [item for item in live if item.get("type") in ("Chat", "Images")]
+            if usable:
+                MODELS = usable
+                MODEL_MAP = {item["id"]: item for item in MODELS}
+                IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
+                _write_model_cache({"updated": now, "entries": entries, "models": MODELS})
+                MODEL_SOURCE = "live"
+            MODEL_LAST_REFRESH = now
+        except Exception as exc:
+            cached = _read_model_cache()
+            cached_models = cached.get("models") if isinstance(cached, dict) else None
+            if isinstance(cached_models, list) and cached_models:
+                MODELS = cached_models
+                MODEL_MAP = {item.get("id"): item for item in MODELS if isinstance(item, dict) and item.get("id")}
+                IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
+                MODEL_SOURCE = "cache"
+            print("[models] refresh failed: %s" % exc, flush=True)
+            MODEL_LAST_REFRESH = now
+    return MODELS
 
 try:
     configured_routes = json.loads(
@@ -1012,6 +1073,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path_only()
+        parsed_request = urllib.parse.urlsplit(self.path)
         if path in ("/", "/index.html") or path.startswith("/web/"):
             name = path[5:] if path.startswith("/web/") else "index.html"
             if name not in WEB_TYPES:
@@ -1033,7 +1095,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(404, exc)
 
         if path == "/api/models":
+            force = urllib.parse.parse_qs(parsed_request.query).get("refresh") == ["1"]
+            if force:
+                refresh_models(force=True)
             return self.json(200, MODELS)
+        if path == "/api/models/status":
+            return self.json(200, {
+                "source": MODEL_SOURCE,
+                "updated": MODEL_LAST_REFRESH,
+                "count": len(MODELS),
+                "mode": "startup",
+            })
+        if path == "/api/search":
+            return self.web_search(parsed_request.query)
 
         if path == "/api/key-status":
             return self.json(200, {
@@ -1188,6 +1262,48 @@ class Handler(BaseHTTPRequestHandler):
             self.fail(exc.code, "GET /models: " + error_text(exc.read(65536)))
         except Exception as exc:
             self.fail(502, "GET /models: " + str(exc))
+
+    def web_search(self, query_string):
+        params = urllib.parse.parse_qs(query_string or "")
+        query = (params.get("q") or [""])[0].strip()
+        if len(query) < 2:
+            return self.fail(400, "Введите минимум два символа для поиска.")
+        if len(query) > 240:
+            return self.fail(400, "Поисковый запрос слишком длинный.")
+        try:
+            url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
+                "q": query, "format": "json", "no_html": 1,
+                "skip_disambig": 1,
+            })
+            request = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(request, timeout=15) as response:
+                data = json.loads(read_limited(response, 2 * 1024 * 1024))
+            items = []
+            abstract = data.get("AbstractText") if isinstance(data, dict) else ""
+            if abstract:
+                items.append({"title": data.get("Heading") or query,
+                              "url": data.get("AbstractURL") or "",
+                              "snippet": abstract})
+            def collect(values):
+                for value in values if isinstance(values, list) else []:
+                    if not isinstance(value, dict):
+                        continue
+                    if value.get("FirstURL") and value.get("Text"):
+                        items.append({"title": value["Text"].split(" - ", 1)[0],
+                                      "url": value["FirstURL"],
+                                      "snippet": value["Text"]})
+                    collect(value.get("Topics"))
+            collect(data.get("RelatedTopics") if isinstance(data, dict) else [])
+            unique = []
+            seen = set()
+            for item in items:
+                if item["url"] in seen:
+                    continue
+                seen.add(item["url"]); unique.append(item)
+            return self.json(200, {"query": query, "results": unique[:12],
+                                   "source": "DuckDuckGo"})
+        except Exception as exc:
+            return self.fail(502, "Поиск временно недоступен: " + str(exc))
 
     def image(self, model, messages):
         route = IMAGE_ROUTES.get(
@@ -1579,6 +1695,8 @@ def main(open_browser=False):
         server.revision = None
     server.update_lock = threading.Lock()
     server.restart_requested = False
+    # Обновляем каталог ровно один раз за запуск сервера.
+    refresh_models(force=True)
     host = {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(HOST, HOST)
     url = "http://%s:%d/" % ("[%s]" % host if ":" in host else host, server.server_port)
     print("Чат: " + url, flush=True)

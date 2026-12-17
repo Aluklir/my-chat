@@ -668,8 +668,54 @@ function openModels(mode="select", type="all") {
   if (type!=="all") $("#modelTierFilter").value = "all";
   $("#modelsModal").hidden = false;
   renderModelList();
+  refreshModelStatus();
   (touchKeyboard.matches ? $("#modelsModal [data-close]") : $("#modelSearch")).focus();
 }
+
+async function refreshModelStatus() {
+  try {
+    const status = await api("/api/models/status");
+    const stamp = status.updated ? new Date(status.updated * 1000).toLocaleString() : "";
+    $("#modelLiveStatus").textContent = (status.source === "live" ? "Автообновление" : "Кэш") +
+      " · " + status.count + " моделей" + (stamp ? " · " + stamp : "");
+  } catch (error) { $("#modelLiveStatus").textContent = error.message; }
+}
+
+$("#refreshModels").onclick = async () => {
+  const button = $("#refreshModels");
+  button.disabled = true;
+  try {
+    state.models = await api("/api/models?refresh=1");
+    normalizeModel(); renderHeader(); renderModelList(); await refreshModelStatus();
+    notice("Каталог моделей обновлён.");
+  } catch (error) { notice(error.message); }
+  finally { button.disabled = false; }
+};
+
+function renderWebResults(results) {
+  const target = $("#webSearchResults"); target.innerHTML = "";
+  for (const item of results || []) {
+    const row = document.createElement("article"); row.className = "web-result";
+    row.innerHTML = '<a target="_blank" rel="noopener noreferrer"></a><p></p>';
+    row.querySelector("a").textContent = item.title || item.url;
+    row.querySelector("a").href = safeURL(item.url);
+    row.querySelector("p").textContent = item.snippet || "";
+    target.appendChild(row);
+  }
+  if (!target.children.length) target.textContent = "Ничего не найдено.";
+}
+
+async function runWebSearch() {
+  const query = $("#webSearch").value.trim();
+  if (query.length < 2) return notice("Введите минимум два символа для поиска.");
+  $("#webSearchButton").disabled = true;
+  $("#webSearchResults").textContent = "Ищем…";
+  try { const result = await api("/api/search?q=" + encodeURIComponent(query)); renderWebResults(result.results); }
+  catch (error) { $("#webSearchResults").textContent = error.message; }
+  finally { $("#webSearchButton").disabled = false; }
+}
+$("#webSearchButton").onclick = runWebSearch;
+$("#webSearch").onkeydown = event => { if (event.key === "Enter") runWebSearch(); };
 
 const modelCollator = new Intl.Collator("ru", {
   numeric:true,
