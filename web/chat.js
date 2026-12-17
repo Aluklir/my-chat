@@ -681,42 +681,6 @@ async function refreshModelStatus() {
   } catch (error) { $("#modelLiveStatus").textContent = error.message; }
 }
 
-$("#refreshModels").onclick = async () => {
-  const button = $("#refreshModels");
-  button.disabled = true;
-  try {
-    state.models = await api("/api/models?refresh=1");
-    normalizeModel(); renderHeader(); renderModelList(); await refreshModelStatus();
-    notice("Каталог моделей обновлён.");
-  } catch (error) { notice(error.message); }
-  finally { button.disabled = false; }
-};
-
-function renderWebResults(results) {
-  const target = $("#webSearchResults"); target.innerHTML = "";
-  for (const item of results || []) {
-    const row = document.createElement("article"); row.className = "web-result";
-    row.innerHTML = '<a target="_blank" rel="noopener noreferrer"></a><p></p>';
-    row.querySelector("a").textContent = item.title || item.url;
-    row.querySelector("a").href = safeURL(item.url);
-    row.querySelector("p").textContent = item.snippet || "";
-    target.appendChild(row);
-  }
-  if (!target.children.length) target.textContent = "Ничего не найдено.";
-}
-
-async function runWebSearch() {
-  const query = $("#webSearch").value.trim();
-  if (query.length < 2) return notice("Введите минимум два символа для поиска.");
-  $("#webSearchButton").disabled = true;
-  $("#webSearchResults").textContent = "Ищем…";
-  try { const result = await api("/api/search?q=" + encodeURIComponent(query)); renderWebResults(result.results); }
-  catch (error) { $("#webSearchResults").textContent = error.message; }
-  finally { $("#webSearchButton").disabled = false; }
-}
-$("#webSearchButton").onclick = runWebSearch;
-$("#webSearch").onkeydown = event => { if (event.key === "Enter") runWebSearch(); };
-
 const modelCollator = new Intl.Collator("ru", {
   numeric:true,
   sensitivity:"base"
@@ -744,6 +708,12 @@ const providerNames = {
 
 function providerTitle(id) {
   return providerNames[id] || id;
+}
+
+function formatTokenCount(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return "нет данных";
+  return new Intl.NumberFormat("ru-RU").format(number);
 }
 
 function modelVersionParts(model) {
@@ -865,6 +835,8 @@ function renderModelList() {
       const description = [
         model.tier,
         "×" + model.mult,
+        model.context_tokens ? "контекст: " + formatTokenCount(model.context_tokens) + " токенов" : "токены: нет данных",
+        model.max_output_tokens ? "ответ: до " + formatTokenCount(model.max_output_tokens) : "",
         model.available===false ? "нет в каталоге шлюза" : ""
       ].filter(Boolean).join(" · ");
 

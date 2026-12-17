@@ -201,6 +201,25 @@ def records_from_api(entries, previous=None):
         else:
             model_type = "Chat"
         known = previous.get(identifier) or MODEL_MAP.get(identifier)
+        limits = entry.get("limits") if isinstance(entry.get("limits"), dict) else {}
+        context_tokens = (
+            entry.get("context_length") or entry.get("context_window")
+            or entry.get("max_input_tokens") or limits.get("context")
+            or limits.get("input_tokens")
+        )
+        output_tokens = (
+            entry.get("max_output_tokens") or entry.get("output_tokens")
+            or entry.get("max_completion_tokens") or entry.get("max_tokens")
+            or limits.get("max_output_tokens") or limits.get("output_tokens")
+        )
+        def token_number(value):
+            try:
+                value = int(value)
+                return value if value > 0 else None
+            except (TypeError, ValueError):
+                return None
+        context_tokens = token_number(context_tokens)
+        output_tokens = token_number(output_tokens)
         provider, name = identifier.split("/", 1)
         base, separator, variant = name.partition("@")
         result.append({
@@ -210,5 +229,7 @@ def records_from_api(entries, previous=None):
             "tier": known.get("tier", "Unknown") if known else "Unknown",
             "img": model_type == "Images", "available": True,
             "live": True,
+            "context_tokens": context_tokens or (known or {}).get("context_tokens"),
+            "max_output_tokens": output_tokens or (known or {}).get("max_output_tokens"),
         })
     return result
