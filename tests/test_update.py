@@ -62,7 +62,7 @@ class UpdateTests(unittest.TestCase):
         self.source.mkdir()
         git(self.source, "init", "-b", "main")
         for name in ("chat.py", "app_update.py", "attachment_store.py", "image_context.py",
-                     "models_catalog.py", "key_vault.py", ".gitignore"):
+                     "models_catalog.py", "web_search.py", "key_vault.py", ".gitignore"):
             shutil.copy2(ROOT / name, self.source / name)
         shutil.copytree(ROOT / "web", self.source / "web")
         git(self.source, "add", ".")
@@ -97,6 +97,7 @@ class UpdateTests(unittest.TestCase):
             cwd=str(self.install), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             env=dict(os.environ, CHAT_HOST="127.0.0.1", CHAT_PORT=str(port),
                      CHAT_DATA=str(self.install / "chat_data"), ROUTMY_API_KEY=env_key,
+                     ROUTMY_BASE_URL="http://127.0.0.1:1/v1",
                      HOME=str(self.home), USERPROFILE=str(self.home)),
             start_new_session=os.name != "nt",
         )

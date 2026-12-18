@@ -25,6 +25,7 @@ const formatHint = (
 const state = {
   chats:[],
   models:[],
+  stalePrices:false,
   current:null,
   settings:{
     personas:[{...defaultPersona}],
@@ -34,12 +35,14 @@ const state = {
     temp:null,
     hint:true,
     favorites:[],
+    webMode:"auto",
     imageContext:"history",
     textHistory:"all"
   }
 };
 
 let busy = false;
+let searching = false;
 let fileBusy = false;
 let controller = null;
 let pending = [];
@@ -521,11 +524,21 @@ function messageHTML(message, index) {
       "</div></div>";
   });
 
+  if (Array.isArray(message.sources) && message.sources.length) {
+    const links = message.sources.map(item => {
+      const url = safeURL(item?.url);
+      if (!url.startsWith("https://") && !url.startsWith("http://")) return "";
+      return '<li><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+
+        esc(item.title || url)+'</a></li>';
+    }).join("");
+    if (links) html += '<details class="web-sources"><summary>Источники поиска · '+
+      message.sources.length+'</summary><ol>'+links+'</ol></details>';
+  }
   if (busy && index === state.current.messages.length-1) {
     html += '<div class="typing">'+(
       message.kind==="image" ?
       "Создаётся изображение. Это может занять несколько минут…" :
-      "Пишет…"
+      searching ? "Ищу в интернете…" : "Пишет…"
     )+"</div>";
   }
 
@@ -562,6 +575,7 @@ function messageHTML(message, index) {
       else more += resume;
     }
   }
+  if (message.toolUsageNote && !busy) more += '<p class="reply-usage">Вызов поиска · '+esc(message.toolUsageNote)+'</p>';
   if (message.usageNote && !busy) more += '<p class="reply-usage">'+esc(message.usageNote)+'</p>';
   if (more) html += '<details class="reply-more"><summary>Ещё</summary><div class="actions">'+more+'</div></details>';
   html += "</div>";
@@ -632,6 +646,8 @@ function renderHeader() {
   $(".model-caption").textContent = image ? "Изображения" : "Модель чата";
   $("#modelButton").title = model?.id || "Выбрать модель";
   $("#contextControl").hidden = !image;
+  $("#webMode").hidden = image;
+  $("#webMode").value = $("#webMode").dataset.mode = state.settings.webMode;
   $("#useImageHistory").checked = imageHistoryMode() === "history";
   input.placeholder = image ? "Опишите изображение…" : "Напишите сообщение…";
   const action = image ? "Создать изображение" : "Отправить";
@@ -647,6 +663,7 @@ function setBusy(value) {
   $("#modelButton").disabled = value;
   $("#settingsButton").disabled = value;
   $("#useImageHistory").disabled = value;
+  $("#webMode").disabled = value;
   $("#attachButton").disabled = value || fileBusy;
   input.disabled = value;
   renderPending();
@@ -700,10 +717,10 @@ function providerTitle(id) {
   return providerNames[id] || id;
 }
 
-function formatTokenCount(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number <= 0) return "нет данных";
-  return new Intl.NumberFormat("ru-RU").format(number);
+function modelPrice(model) {
+  if (model.id === "rplab/preset") return "По пресету";
+  if (!Number.isFinite(model.mult)) return "Цена неизвестна";
+  return (state.stalePrices ? "≈ " : "") + "×" + model.mult;
 }
 
 function modelVersionParts(model) {
@@ -774,6 +791,7 @@ function renderModelList() {
 
   const compare = (a,b) => {
     if (sort==="costAsc" || sort==="costDesc") {
+      if ((a.mult == null) !== (b.mult == null)) return a.mult == null ? 1 : -1;
       const difference = a.mult - b.mult;
       if (difference) return sort==="costAsc" ? difference : -difference;
     }
@@ -806,7 +824,7 @@ function renderModelList() {
 
   list.innerHTML = "";
   $("#modelCount").textContent =
-    "Моделей: " + filtered.length;
+    "Моделей: " + filtered.length + (state.stalePrices ? " · Цены не удалось проверить" : "");
 
   for (const [title,models] of groups) {
     const heading = document.createElement("div");
@@ -822,11 +840,10 @@ function renderModelList() {
       const pick = document.createElement("button");
       pick.className = "model-pick";
 
+      const tierName = model.plan || model.tier;
       const description = [
-        "×" + model.mult,
-        model.plan && model.plan !== "Unknown" ? "тариф: " + model.plan : "тариф: нет данных",
-        model.context_tokens ? "контекст: " + formatTokenCount(model.context_tokens) : "контекст: нет данных",
-        model.max_output_tokens ? "ответ: до " + formatTokenCount(model.max_output_tokens) : "",
+        modelPrice(model),
+        tierName && tierName !== "Unknown" ? tierName : "",
         model.available === false ? "недоступна для текущего ключа" : "",
       ].filter(Boolean).join(" · ");
 
@@ -1175,8 +1192,6 @@ function renderPending() {
 
 
 
-/* Отправка: один запрос, без скрытых повторов. */
-
 async function send(mode="new") {
   if (busy || fileBusy || !state.current) return;
   const chat = state.current;
@@ -1282,8 +1297,10 @@ async function send(mode="new") {
   delete answer.diagnosticId;
   delete answer.warnings;
   delete answer.usageNote;
+  delete answer.toolUsageNote;
 
   const body = {model:model.id,messages:apiMessages};
+  if (!model.img) body.web_search = continuing ? "off" : state.settings.webMode;
   if (!model.img && state.settings.temp!=null) body.temperature=state.settings.temp;
 
   const encodedBody = JSON.stringify(body);
@@ -1368,6 +1385,14 @@ async function send(mode="new") {
       if (data.usage) answer.usageNote = usageNote(data.usage,model);
     } else {
       await readStream(response,event => {
+        if (event.searching) searching = true;
+        if (event.sources) {
+          searching = false;
+          answer.sources = event.sources;
+        }
+        if (event.searchWarning) answer.warnings = [event.searchWarning];
+        if (event.searching || event.sources || event.searchWarning) schedulePaint();
+        if (event.toolUsage) answer.toolUsageNote = usageNote(event.toolUsage,model);
         const choice = event.choices?.[0];
         const text = textFromContent(choice?.delta?.content) || choice?.delta?.refusal;
         if (text) {
@@ -1431,6 +1456,7 @@ async function send(mode="new") {
     clearTimeout(paintTimer);
     paintTimer = null;
     controller = null;
+    searching = false;
     setBusy(false);
 
     if (state.current===chat) render(log.scrollHeight-log.scrollTop-log.clientHeight < 120);
@@ -1551,6 +1577,10 @@ const extensions = {
 /* События */
 
 $("#newButton").onclick = newChat;
+$("#webMode").onchange = event => {
+  state.settings.webMode = event.target.dataset.mode = event.target.value;
+  saveSettings();
+};
 $("#chatSearch").oninput = renderSidebar;
 for (const button of document.querySelectorAll("[data-model-type]")) {
   button.onclick = () => {
@@ -1777,6 +1807,7 @@ $("#saveApiKey").onclick = async () => {
     $("#apiKeyInput").value = "";
     notice("Ключ сохранён.");
     await refreshKeyStatus();
+    await loadModels();
   } catch (error) { notice(error.message); }
 };
 $("#deleteApiKey").onclick = async () => {
@@ -1784,6 +1815,7 @@ $("#deleteApiKey").onclick = async () => {
     await api("/api/key", {method:"DELETE"});
     notice("Сохранённый ключ удалён.");
     await refreshKeyStatus();
+    await loadModels();
   } catch (error) { notice(error.message); }
 };
 $("#settingsButton").onclick = () => {
@@ -1932,6 +1964,19 @@ window.addEventListener("beforeunload",event => {
 
 /* Запуск */
 
+async function loadModels() {
+  const catalog = await api("/api/models?visit=1", {cache:"no-store"});
+  state.models = catalog.models;
+  state.stalePrices = catalog.stale;
+  normalizeModel();
+  renderHeader();
+  if (!$("#modelsModal").hidden) renderModelList();
+}
+
+window.addEventListener("pageshow", event => {
+  if (event.persisted) loadModels().catch(error => notice(error.message));
+});
+
 (async () => {
   try {
     const settings = await api("/api/settings");
@@ -1960,6 +2005,7 @@ window.addEventListener("beforeunload",event => {
     state.settings.imageContext = "history";
   }
   if (!["all","recent","current"].includes(state.settings.textHistory)) state.settings.textHistory = "all";
+  if (!["auto","always","off"].includes(state.settings.webMode)) state.settings.webMode = "auto";
   if (
     state.settings.temp!=null &&
     (typeof state.settings.temp!=="number" ||
@@ -1980,9 +2026,7 @@ window.addEventListener("beforeunload",event => {
   render(); renderSidebar(); renderHeader();
 
   try {
-    state.models = await api("/api/models");
-    normalizeModel();
-    renderHeader();
+    await loadModels();
   } catch(error) {
     notice("Не удалось загрузить модели: "+error.message);
   }

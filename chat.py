@@ -36,8 +36,8 @@ Windows PowerShell:
 import argparse
 import base64
 import binascii
-import html as html_lib
 import ipaddress
+import itertools
 import json
 import math
 import os
@@ -55,6 +55,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import web_search
 from app_update import UpdateError, revision, update
 from key_vault import STORAGE_KIND, key_path, load_key, save_key, delete_key
 from image_context import image_prompt
@@ -152,6 +153,8 @@ MODEL_CACHE = os.path.join(DATA, "models-cache.json")
 MODEL_LOCK = threading.RLock()
 MODEL_LAST_REFRESH = 0.0
 MODEL_SOURCE = "bundled"
+MODEL_FIRST_PAGE = True
+MODEL_IDS = set()
 PUBLIC_MODELS_URL = "https://rout.my/api/public/models"
 PUBLIC_PLANS_URL = "https://rout.my/api/public/landing/plans"
 
@@ -168,9 +171,8 @@ def _write_model_cache(payload):
     except OSError:
         pass
 
-def refresh_models(force=False):
-    global MODELS, MODEL_MAP, IMG_IDS, MODEL_LAST_REFRESH, MODEL_SOURCE
-    now = time.time()
+def refresh_models(force=False, prices_only=False):
+    global MODELS, MODEL_MAP, IMG_IDS, MODEL_LAST_REFRESH, MODEL_SOURCE, MODEL_IDS
     with MODEL_LOCK:
         if not force and MODEL_LAST_REFRESH:
             return MODELS
@@ -180,53 +182,83 @@ def refresh_models(force=False):
             )
             if API_KEY:
                 request.add_header("Authorization", "Bearer " + API_KEY)
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=8) as response:
                 raw = read_limited(response, 10 * 1024 * 1024)
             value = json.loads(raw)
             entries = value.get("data", []) if isinstance(value, dict) else []
-            if not isinstance(entries, list):
+            if not isinstance(entries, list) or not entries:
                 raise ValueError("Неизвестный формат /models")
             old = {item.get("id"): item for item in MODELS if isinstance(item, dict)}
-            plan_info = {}
-            try:
-                public_request = urllib.request.Request(PUBLIC_MODELS_URL, headers={"User-Agent": UA})
-                with urllib.request.urlopen(public_request, timeout=15) as response:
-                    public_data = json.loads(read_limited(response, 4 * 1024 * 1024))
-                plans_request = urllib.request.Request(PUBLIC_PLANS_URL, headers={"User-Agent": UA})
-                with urllib.request.urlopen(plans_request, timeout=15) as response:
-                    plans_data = json.loads(read_limited(response, 2 * 1024 * 1024))
-                ranks = {item.get("rank"): item for item in plans_data.get("plans", []) if isinstance(item, dict)}
-                public_models = public_data.get("models", []) if isinstance(public_data, dict) else []
-                for item in public_models:
-                    if not isinstance(item, dict) or not item.get("name"):
-                        continue
-                    plan = ranks.get(item.get("min_plan_rank"), {})
-                    plan_info[item["name"]] = {
-                        "plan": plan.get("title") or "Unknown",
-                        "daily_tokens": plan.get("daily_tokens"),
-                    }
-            except Exception as exc:
-                print("[models] public plan data unavailable: %s" % safe_detail(exc, 300), flush=True)
-            live = records_from_api(entries, old, plan_info)
-            usable = [item for item in live if item.get("type") in ("Chat", "Images")]
-            if usable:
-                MODELS = usable
-                MODEL_MAP = {item["id"]: item for item in MODELS}
-                IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
-                _write_model_cache({"updated": now, "entries": entries, "models": MODELS})
-                MODEL_SOURCE = "live"
-            MODEL_LAST_REFRESH = now
+            plans = {}
+            ids = {item["id"] for item in entries
+                   if isinstance(item, dict) and isinstance(item.get("id"), str)}
+            if BASE == "https://api.rout.my/v1" and (
+                not prices_only or MODEL_SOURCE != "live" or ids - MODEL_IDS
+            ):
+                plans = load_public_plans()
+            live = records_from_api(entries, old, plans)
+            usable = [item for item in live if item["type"] in ("Chat", "Images")]
+            if not usable:
+                raise ValueError("Нет поддерживаемых моделей в /models")
+            MODELS = usable
+            MODEL_IDS = ids
+            MODEL_SOURCE = "live"
+            MODEL_LAST_REFRESH = time.time()
+            _write_model_cache({"updated": MODEL_LAST_REFRESH, "models": MODELS})
         except Exception as exc:
-            cached = _read_model_cache()
-            cached_models = cached.get("models") if isinstance(cached, dict) else None
-            if isinstance(cached_models, list) and cached_models:
-                MODELS = cached_models
-                MODEL_MAP = {item.get("id"): item for item in MODELS if isinstance(item, dict) and item.get("id")}
-                IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
+            if MODEL_SOURCE == "bundled":
+                cached = _read_model_cache()
+                items = cached.get("models")
+                if isinstance(items, list) and items and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in items):
+                    MODELS = items
+                    MODEL_LAST_REFRESH = cached.get("updated", 0)
+                    MODEL_SOURCE = "cache"
+            elif MODEL_SOURCE == "live":
                 MODEL_SOURCE = "cache"
-            print("[models] refresh failed: %s" % exc, flush=True)
-            MODEL_LAST_REFRESH = now
-    return MODELS
+            print("[models] refresh failed: %s" % safe_detail(exc, 300), flush=True)
+        MODEL_MAP = {item["id"]: item for item in MODELS}
+        IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
+        return MODELS
+
+
+def load_public_plans():
+    plan_info = {}
+    try:
+        public_request = urllib.request.Request(PUBLIC_MODELS_URL, headers={"User-Agent": UA})
+        with urllib.request.urlopen(public_request, timeout=5) as response:
+            public_data = json.loads(read_limited(response, 4 * 1024 * 1024))
+        plans_request = urllib.request.Request(PUBLIC_PLANS_URL, headers={"User-Agent": UA})
+        with urllib.request.urlopen(plans_request, timeout=5) as response:
+            plans_data = json.loads(read_limited(response, 2 * 1024 * 1024))
+        plans = sorted((item for item in plans_data.get("plans", [])
+                        if isinstance(item, dict) and not item.get("sales_closed")),
+                       key=lambda item: item["rank"])
+        public_models = public_data.get("models", []) if isinstance(public_data, dict) else []
+        for item in public_models:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            rank = item.get("min_plan_rank")
+            if rank is None or not plans:
+                continue
+            plan = next((p for p in plans if p["rank"] >= rank), {})
+            plan_info[item["name"]] = {
+                "plan": plan.get("title") or "Вне публичных тарифов",
+                "daily_tokens": plan.get("daily_tokens"),
+            }
+    except Exception as exc:
+        print("[models] public plan data unavailable: %s" % safe_detail(exc, 300), flush=True)
+    return plan_info
+
+
+def visit_models():
+    global MODEL_FIRST_PAGE
+    with MODEL_LOCK:
+        # Reuse the startup request only for the first page opened immediately after it.
+        if not (MODEL_FIRST_PAGE and MODEL_SOURCE == "live" and time.time() - MODEL_LAST_REFRESH < 20):
+            refresh_models(force=True, prices_only=True)
+        MODEL_FIRST_PAGE = False
+        return {"models": MODELS, "stale": MODEL_SOURCE != "live"}
+
 
 try:
     configured_routes = json.loads(
@@ -336,108 +368,6 @@ def error_text(raw):
     except (ValueError, TypeError):
         pass
     return safe_detail(text)
-
-
-WEB_TRIGGER_RE = re.compile(
-    r"(?:\bнайди\b|\bнайти\b|\bпоищи\b|\bпоиск\b|\bsearch\b|"
-    r"последн(?:ие|их)|сейчас|сегодня|текущ(?:ая|ие|ую)|новост|цена|"
-    r"погода|курс валют|расписани|версия|обновлени|актуальн)",
-    re.I,
-)
-
-
-def wants_web_search(messages):
-    """Определяет запросы, для которых нужны свежие данные из сети."""
-    latest = next(
-        (item.get("content", "") for item in reversed(messages)
-         if item.get("role") == "user" and isinstance(item.get("content"), str)),
-        "",
-    )
-    return bool(WEB_TRIGGER_RE.search(latest))
-
-
-def fetch_web_results(query):
-    items = []
-    try:
-        url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
-            "q": query, "format": "json", "no_html": 1,
-            "skip_disambig": 1,
-        })
-        request = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(request, timeout=12) as response:
-            data = json.loads(read_limited(response, 2 * 1024 * 1024))
-        abstract = data.get("AbstractText") if isinstance(data, dict) else ""
-        if abstract:
-            items.append({"title": data.get("Heading") or query,
-                          "url": data.get("AbstractURL") or "",
-                          "snippet": abstract})
-        def collect(values):
-            for value in values if isinstance(values, list) else []:
-                if not isinstance(value, dict):
-                    continue
-                if value.get("FirstURL") and value.get("Text"):
-                    items.append({"title": value["Text"].split(" - ", 1)[0],
-                                  "url": value["FirstURL"],
-                                  "snippet": value["Text"]})
-                collect(value.get("Topics"))
-        collect(data.get("RelatedTopics") if isinstance(data, dict) else [])
-    except Exception as exc:
-        print("[web-search] instant endpoint failed: %s" % safe_detail(exc, 300), flush=True)
-
-    if not items:
-        try:
-            html_url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
-            request = urllib.request.Request(html_url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(request, timeout=12) as response:
-                page = read_limited(response, 4 * 1024 * 1024).decode("utf-8", "replace")
-            links = re.findall(
-                r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
-                page, re.I | re.S,
-            )
-            snippets = re.findall(
-                r'<a[^>]+class="result__snippet[^"]*"[^>]*>(.*?)</a>',
-                page, re.I | re.S,
-            )
-            for index, (href, title) in enumerate(links[:8]):
-                parsed = urllib.parse.urlsplit(href)
-                values = urllib.parse.parse_qs(parsed.query)
-                target = values.get("uddg", [href])[0]
-                clean_title = html_lib.unescape(re.sub(r"<[^>]+>", "", title)).strip()
-                clean_snippet = html_lib.unescape(re.sub(r"<[^>]+>", "", snippets[index] if index < len(snippets) else "")).strip()
-                items.append({"title": clean_title, "url": target, "snippet": clean_snippet})
-        except Exception as exc:
-            print("[web-search] html endpoint failed: %s" % safe_detail(exc, 300), flush=True)
-
-    if not items:
-        bing_url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query})
-        request = urllib.request.Request(bing_url, headers={"User-Agent": UA, "Accept-Language": "ru,en;q=0.8"})
-        with urllib.request.urlopen(request, timeout=15) as response:
-            page = read_limited(response, 5 * 1024 * 1024).decode("utf-8", "replace")
-        pattern = re.compile(
-            r'<li[^>]+class="b_algo"[^>]*>.*?<h2>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?</h2>.*?(?:<p[^>]*>(.*?)</p>)?',
-            re.I | re.S,
-        )
-        for href, title, snippet in pattern.findall(page)[:8]:
-            href = html_lib.unescape(href)
-            redirect = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("u", [href])[0]
-            if redirect.startswith("a1"):
-                try:
-                    import base64 as _base64
-                    redirect = _base64.b64decode(redirect[2:] + "===").decode("utf-8")
-                except Exception:
-                    pass
-            items.append({
-                "title": html_lib.unescape(re.sub(r"<[^>]+>", "", title)).strip(),
-                "url": redirect,
-                "snippet": html_lib.unescape(re.sub(r"<[^>]+>", "", snippet)).strip(),
-            })
-    unique = []
-    seen = set()
-    for item in items:
-        if item["url"] in seen or not item["url"]:
-            continue
-        seen.add(item["url"]); unique.append(item)
-    return unique[:8]
 
 
 def read_limited(response, limit=MAX_UPSTREAM):
@@ -1119,6 +1049,37 @@ def multipart_image_edit(model, prompt, image_urls):
 # HTTP-сервер
 # ----------------------------------------------------------------------
 
+def completion_events(response):
+    """Normalize both Chat Completions response formats without buffering streamed text."""
+    if "text/event-stream" not in response.headers.get("Content-Type", "").lower():
+        data = json.loads(read_limited(response))
+        if data.get("error"):
+            raise ValueError(error_text(json.dumps(data, ensure_ascii=False)))
+        for choice in data.get("choices", []):
+            choice["delta"] = choice.pop("message", {})
+        yield data
+        return
+
+    lines = []
+    finished = False
+    for raw in itertools.chain(response, [b"\n"]):
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if line.startswith("data:"):
+            lines.append(line[5:].lstrip())
+        elif not line and lines:
+            data = "\n".join(lines)
+            lines.clear()
+            if data.strip() == "[DONE]":
+                return
+            event = json.loads(data)
+            if event.get("error"):
+                raise ValueError(error_text(data))
+            finished = finished or any(c.get("finish_reason") for c in event.get("choices", []))
+            yield event
+    if not finished:
+        raise ValueError("Поток ответа оборвался до подтверждения завершения.")
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
@@ -1220,7 +1181,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(404, exc)
 
         if path == "/api/models":
-            force = urllib.parse.parse_qs(parsed_request.query).get("refresh") == ["1"]
+            params = urllib.parse.parse_qs(parsed_request.query)
+            if params.get("visit") == ["1"]:
+                try:
+                    self.check_origin()
+                except ValueError as exc:
+                    return self.fail(403, exc)
+                return self.json(200, visit_models())
+            force = params.get("refresh") == ["1"]
             if force:
                 refresh_models(force=True)
             return self.json(200, MODELS)
@@ -1396,39 +1364,9 @@ class Handler(BaseHTTPRequestHandler):
         if len(query) > 240:
             return self.fail(400, "Поисковый запрос слишком длинный.")
         try:
-            url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode({
-                "q": query, "format": "json", "no_html": 1,
-                "skip_disambig": 1,
-            })
-            request = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(request, timeout=15) as response:
-                data = json.loads(read_limited(response, 2 * 1024 * 1024))
-            items = []
-            abstract = data.get("AbstractText") if isinstance(data, dict) else ""
-            if abstract:
-                items.append({"title": data.get("Heading") or query,
-                              "url": data.get("AbstractURL") or "",
-                              "snippet": abstract})
-            def collect(values):
-                for value in values if isinstance(values, list) else []:
-                    if not isinstance(value, dict):
-                        continue
-                    if value.get("FirstURL") and value.get("Text"):
-                        items.append({"title": value["Text"].split(" - ", 1)[0],
-                                      "url": value["FirstURL"],
-                                      "snippet": value["Text"]})
-                    collect(value.get("Topics"))
-            collect(data.get("RelatedTopics") if isinstance(data, dict) else [])
-            unique = []
-            seen = set()
-            for item in items:
-                if item["url"] in seen:
-                    continue
-                seen.add(item["url"]); unique.append(item)
-            return self.json(200, {"query": query, "results": unique[:12],
-                                   "source": "DuckDuckGo"})
-        except Exception as exc:
-            return self.fail(502, "Поиск временно недоступен: " + str(exc))
+            return self.json(200, web_search.search(web_search.search_query(query, API_KEY)))
+        except ValueError as exc:
+            return self.fail(502, exc)
 
     def image(self, model, messages):
         route = IMAGE_ROUTES.get(
@@ -1599,68 +1537,81 @@ class Handler(BaseHTTPRequestHandler):
                 diagnostic,
             )
 
-    def text_chat(self, model, messages, temperature):
-        payload = {
-            "model": model,
-            "messages": messages,
-            "stream": True,
-        }
+    def text_chat(self, model, messages, temperature, mode, query):
+        if not API_KEY:
+            return self.fail(400, "Добавьте API-ключ в настройках.")
+        started = False
+
+        def emit(event):
+            nonlocal started
+            if not started:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                started = True
+            data = event if isinstance(event, str) else json.dumps(event, ensure_ascii=False)
+            self.wfile.write(("data: " + data + "\n\n").encode("utf-8"))
+            self.wfile.flush()
+
+        def report(code, message):
+            if started:
+                emit({"error": {"message": safe_detail(message)}})
+            else:
+                self.fail(code, message)
+
+        def lookup(phrase):
+            emit({"searching": True})
+            result = web_search.search(phrase)
+            emit({"sources": [{"title": r["title"], "url": r["url"]} for r in result["results"]]})
+            return result
+
+        payload = {"model": model, "messages": messages, "stream": True}
         if temperature is not None:
             payload["temperature"] = temperature
-
         try:
-            response = upstream("/chat/completions", payload)
-        except urllib.error.HTTPError as exc:
-            return self.fail(
-                exc.code,
-                "%s\nHTTP %s: %s"
-                % (model, exc.code, error_text(exc.read(65536))),
-            )
-        except Exception as exc:
-            return self.fail(502, exc)
+            if mode == "direct":
+                payload["messages"] = web_search.with_results(messages, lookup(query))
+            elif mode == "tool":
+                payload["tools"] = [web_search.TOOL]
+                payload["messages"] = web_search.with_instructions(messages, web_search.INSTRUCTIONS)
+                try:
+                    response = upstream("/chat/completions", payload)
+                except urllib.error.HTTPError as exc:
+                    with exc:
+                        detail = error_text(exc.read(65536))
+                    if exc.code not in (400, 422) or not re.search(r"tools?|function.call", detail, re.I):
+                        return report(exc.code, detail)
+                    # Only retry a pre-generation rejection of the tool parameter.
+                    emit({"searchWarning": "Модель отклонила инструмент поиска. Для поиска выберите «Всегда»."})
+                    payload["messages"] = messages
+                else:
+                    with response:
+                        call = web_search.read_call(completion_events(response), emit)
+                    if not call:
+                        return emit("[DONE]")
+                    phrase = web_search.call_query(call, API_KEY)
+                    result = lookup(phrase)
+                    payload["messages"] += [
+                        {"role": "assistant", "content": "", "tool_calls": [call]},
+                        {"role": "tool", "tool_call_id": call["id"],
+                         "content": json.dumps(result, ensure_ascii=False)},
+                    ]
+                del payload["tools"]
 
-        content_type = response.headers.get("Content-Type", "")
-
-        if "text/event-stream" not in content_type.lower():
-            try:
-                raw = read_limited(response)
-                data = json.loads(raw)
-                if not isinstance(data, dict):
-                    raise ValueError("Неизвестный формат ответа API")
-                if data.get("error"):
-                    return self.fail(
-                        502, error_text(json.dumps(data, ensure_ascii=False))
-                    )
-                return self.json(200, data)
-            except Exception as exc:
-                return self.fail(502, "Ответ вместо SSE: " + str(exc))
-            finally:
-                response.close()
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
-
-        try:
-            for line in response:
-                self.wfile.write(line)
-                self.wfile.flush()
+            with upstream("/chat/completions", payload) as response:
+                for event in completion_events(response):
+                    emit(event)
+            emit("[DONE]")
         except (BrokenPipeError, ConnectionResetError):
-            pass
+            return
+        except urllib.error.HTTPError as exc:
+            with exc:
+                report(exc.code, "%s\nHTTP %s: %s" % (model, exc.code, error_text(exc.read(65536))))
         except Exception as exc:
-            try:
-                event = {"error": {"message": safe_detail(exc)}}
-                self.wfile.write(
-                    ("\n\ndata: " + json.dumps(event) + "\n\n").encode("utf-8")
-                )
-                self.wfile.flush()
-            except OSError:
-                pass
-        finally:
-            response.close()
+            report(502, exc)
 
     def update_application(self):
         try:
@@ -1751,33 +1702,9 @@ class Handler(BaseHTTPRequestHandler):
 
             messages = prepare_messages(body.get("messages"))
 
-            web_context = []
-            if model not in IMG_IDS and wants_web_search(messages):
-                try:
-                    latest_query = next(
-                        item.get("content", "") for item in reversed(messages)
-                        if item.get("role") == "user" and isinstance(item.get("content"), str)
-                    )
-                    web_context = fetch_web_results(latest_query)
-                except Exception as exc:
-                    print("[web-search] %s" % safe_detail(exc, 500), flush=True)
-
-                if web_context:
-                    sources = "\n\n".join(
-                        "[%d] %s\n%s\nИсточник: %s" % (
-                            index, item.get("title", "Без названия"),
-                            item.get("snippet", ""), item.get("url", "")
-                        )
-                        for index, item in enumerate(web_context, 1)
-                    )
-                    messages.insert(0, {
-                        "role": "system",
-                        "content": (
-                            "Для ответа используй свежие результаты веб-поиска ниже. "
-                            "Отделяй факты из источников от предположений и указывай ссылки."
-                            "\n\n" + sources
-                        ),
-                    })
+            mode, query = web_search.search_mode(
+                body["messages"], body.get("web_search", "auto"), API_KEY
+            ) if model not in IMG_IDS else ("off", "")
 
             temperature = body.get("temperature")
             if temperature is not None:
@@ -1807,7 +1734,7 @@ class Handler(BaseHTTPRequestHandler):
         if model in IMG_IDS:
             return self.image(model, messages)
 
-        return self.text_chat(model, messages, temperature)
+        return self.text_chat(model, messages, temperature, mode, query)
 
 
 
@@ -1848,7 +1775,7 @@ def main(open_browser=False):
         server.revision = None
     server.update_lock = threading.Lock()
     server.restart_requested = False
-    # Обновляем каталог ровно один раз за запуск сервера.
+    # Первый вход использует загруженный при старте каталог.
     refresh_models(force=True)
     host = {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(HOST, HOST)
     url = "http://%s:%d/" % ("[%s]" % host if ":" in host else host, server.server_port)

@@ -5,6 +5,7 @@ Free, Pro и Not in public plans намеренно исключены.
 """
 
 import json
+import math
 
 ROWS = """
 anthropic/claude-haiku-5.5|Chat|0.5|Basic
@@ -210,7 +211,7 @@ def records_from_api(entries, previous=None, plan_info=None):
         plan = (
             plan_info.get(identifier)
             or plan_info.get(route.get("base_model"))
-            or plan_info.get(base)
+            or plan_info.get(provider + "/" + base)
             or {}
         )
         limits = entry.get("limits") if isinstance(entry.get("limits"), dict) else {}
@@ -234,9 +235,13 @@ def records_from_api(entries, previous=None, plan_info=None):
         output_tokens = token_number(output_tokens)
         multiplier = entry.get("token_multiplier")
         try:
-            multiplier = float(multiplier)
-        except (TypeError, ValueError):
-            multiplier = float(known.get("mult", 0)) if known else 0.0
+            multiplier = None if isinstance(multiplier, bool) else float(multiplier)
+            if multiplier is not None and (not math.isfinite(multiplier) or multiplier < 0):
+                multiplier = None
+        except (TypeError, ValueError, OverflowError):
+            multiplier = None
+        if identifier == "rplab/preset":
+            multiplier = None
         available = entry.get("is_available")
         if not isinstance(available, bool):
             available = True
@@ -246,7 +251,7 @@ def records_from_api(entries, previous=None, plan_info=None):
             "type": model_type, "mult": multiplier,
             "tier": plan.get("plan") or (known.get("tier", "Unknown") if known else "Unknown"),
             "plan": plan.get("plan") or (known.get("tier") if known else "Unknown"),
-            "daily_tokens": plan.get("daily_tokens"),
+            "daily_tokens": plan.get("daily_tokens", (known or {}).get("daily_tokens")),
             "img": model_type == "Images", "available": available,
             "live": True,
             "context_tokens": context_tokens or (known or {}).get("context_tokens"),

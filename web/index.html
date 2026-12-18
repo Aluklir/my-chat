@@ -41,6 +41,11 @@
   <footer>
     <div class="composer">
       <label id="contextControl" hidden><input id="useImageHistory" type="checkbox"> Учитывать переписку</label>
+      <select id="webMode" aria-label="Поиск в интернете" title="В авто-режиме модель может запросить поиск. В режиме «Всегда» приложение ищет перед каждым ответом.">
+        <option value="auto">Поиск · Авто</option>
+        <option value="always">Поиск · Всегда</option>
+        <option value="off">Поиск выкл.</option>
+      </select>
       <input id="fileInput" type="file" multiple hidden>
       <div id="pending" class="pending"></div>
       <div class="row compose-row">
@@ -72,9 +77,11 @@
     <details id="catalogFilters"><summary>Фильтры и сортировка</summary>
     <div class="model-filters">
       <select id="modelTierFilter" aria-label="Тариф моделей">
-        <option value="all">Basic и Plus</option>
+        <option value="all">Все тарифы</option>
+        <option value="Free">Только Free</option>
         <option value="Basic">Только Basic</option>
         <option value="Plus">Только Plus</option>
+        <option value="Pro">Только Pro</option>
       </select>
 
       <select id="modelSort" aria-label="Сортировка внутри групп">
