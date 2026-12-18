@@ -41,11 +41,29 @@
   <footer>
     <div class="composer">
       <label id="contextControl" hidden><input id="useImageHistory" type="checkbox"> Учитывать переписку</label>
-      <select id="webMode" aria-label="Поиск в интернете" title="В авто-режиме модель может запросить поиск. В режиме «Всегда» приложение ищет перед каждым ответом.">
-        <option value="auto">Поиск · Авто</option>
-        <option value="always">Поиск · Всегда</option>
-        <option value="off">Поиск выкл.</option>
-      </select>
+      <div id="textModes">
+        <label>
+          <span>Поиск в сети</span>
+          <select id="webMode" title="В режиме «Авто» модель может запросить поиск. В режиме «Всегда» приложение ищет перед каждым ответом.">
+            <option value="auto">Авто</option>
+            <option value="always">Всегда</option>
+            <option value="off">Выкл.</option>
+          </select>
+        </label>
+        <label>
+          <span>Рассуждение</span>
+          <select id="reasoningEffort" title="В «Авто» действует настройка модели. Высокие уровни могут требовать больше токенов и времени. Поддержка зависит от модели.">
+            <option value="auto">Авто</option>
+            <option value="none">Выкл.</option>
+            <option value="minimal">Минимум</option>
+            <option value="low">Низкое</option>
+            <option value="medium">Среднее</option>
+            <option value="high">Высокое</option>
+            <option value="xhigh">Очень высокое</option>
+            <option value="max">Максимум</option>
+          </select>
+        </label>
+      </div>
       <input id="fileInput" type="file" multiple hidden>
       <div id="pending" class="pending"></div>
       <div class="row compose-row">

@@ -97,6 +97,7 @@ BASE = os.environ.get(
 HOST = os.environ.get("CHAT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CHAT_PORT", "8000"))
 API_TIMEOUT = int(os.environ.get("CHAT_API_TIMEOUT", "300"))
+REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
 DATA = os.environ.get("CHAT_DATA") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "chat_data"
@@ -1537,7 +1538,7 @@ class Handler(BaseHTTPRequestHandler):
                 diagnostic,
             )
 
-    def text_chat(self, model, messages, temperature, mode, query):
+    def text_chat(self, model, messages, temperature, mode, query, effort):
         if not API_KEY:
             return self.fail(400, "Добавьте API-ключ в настройках.")
         started = False
@@ -1557,6 +1558,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         def report(code, message):
+            if effort and re.search(r"reasoning|effort|thinking", str(message), re.I):
+                message = "Проверьте поддержку уровня рассуждения у модели. Попробуйте «Авто».\n" + str(message)
             if started:
                 emit({"error": {"message": safe_detail(message)}})
             else:
@@ -1569,6 +1572,10 @@ class Handler(BaseHTTPRequestHandler):
             return result
 
         payload = {"model": model, "messages": messages, "stream": True}
+        if BASE == "https://api.rout.my/v1":
+            payload["stream_options"] = {"include_usage": True}
+        if effort:
+            payload["reasoning_effort"] = effort
         if temperature is not None:
             payload["temperature"] = temperature
         try:
@@ -1582,7 +1589,8 @@ class Handler(BaseHTTPRequestHandler):
                 except urllib.error.HTTPError as exc:
                     with exc:
                         detail = error_text(exc.read(65536))
-                    if exc.code not in (400, 422) or not re.search(r"tools?|function.call", detail, re.I):
+                    if (exc.code not in (400, 422) or not re.search(r"tools?|function.call", detail, re.I)
+                            or (effort and re.search(r"reasoning|effort|thinking", detail, re.I))):
                         return report(exc.code, detail)
                     # Only retry a pre-generation rejection of the tool parameter.
                     emit({"searchWarning": "Модель отклонила инструмент поиска. Для поиска выберите «Всегда»."})
@@ -1706,6 +1714,12 @@ class Handler(BaseHTTPRequestHandler):
                 body["messages"], body.get("web_search", "auto"), API_KEY
             ) if model not in IMG_IDS else ("off", "")
 
+            effort = body.get("reasoning_effort", "auto")
+            if not isinstance(effort, str) or (effort != "auto" and effort not in REASONING_EFFORTS):
+                raise ValueError("Неизвестный уровень рассуждения. Выберите «Авто».")
+            if effort == "auto":
+                effort = None
+
             temperature = body.get("temperature")
             if temperature is not None:
                 if (
@@ -1734,7 +1748,7 @@ class Handler(BaseHTTPRequestHandler):
         if model in IMG_IDS:
             return self.image(model, messages)
 
-        return self.text_chat(model, messages, temperature, mode, query)
+        return self.text_chat(model, messages, temperature, mode, query, effort)
 
 
 

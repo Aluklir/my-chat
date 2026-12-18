@@ -36,6 +36,7 @@ const state = {
     hint:true,
     favorites:[],
     webMode:"auto",
+    reasoningByModel:{},
     imageContext:"history",
     textHistory:"all"
   }
@@ -60,6 +61,7 @@ const codeStore = new Map();
 const codePreferences = new Map();
 
 const log = $("#log");
+const effortLabels = new Map(Array.from($("#reasoningEffort").options, option => [option.value, option.text]));
 const messagesElement = $("#messages");
 const input = $("#input");
 const mobileLayout = matchMedia("(max-width: 760px)");
@@ -96,6 +98,11 @@ function notice(text) {
 
 function currentModel() {
   return state.models.find(item => item.id === state.current?.model);
+}
+
+function reasoningFor(model) {
+  const effort = state.settings.reasoningByModel[model?.id];
+  return effortLabels.has(effort) ? effort : "auto";
 }
 
 function persona() {
@@ -575,6 +582,9 @@ function messageHTML(message, index) {
       else more += resume;
     }
   }
+  if (!busy && effortLabels.has(message.reasoningEffort)) {
+    more += '<p class="reply-usage">Рассуждение · '+esc(effortLabels.get(message.reasoningEffort))+'</p>';
+  }
   if (message.toolUsageNote && !busy) more += '<p class="reply-usage">Вызов поиска · '+esc(message.toolUsageNote)+'</p>';
   if (message.usageNote && !busy) more += '<p class="reply-usage">'+esc(message.usageNote)+'</p>';
   if (more) html += '<details class="reply-more"><summary>Ещё</summary><div class="actions">'+more+'</div></details>';
@@ -646,8 +656,10 @@ function renderHeader() {
   $(".model-caption").textContent = image ? "Изображения" : "Модель чата";
   $("#modelButton").title = model?.id || "Выбрать модель";
   $("#contextControl").hidden = !image;
-  $("#webMode").hidden = image;
+  $("#textModes").hidden = image;
   $("#webMode").value = $("#webMode").dataset.mode = state.settings.webMode;
+  $("#reasoningEffort").value = $("#reasoningEffort").dataset.mode = reasoningFor(model);
+  $("#reasoningEffort").disabled = busy || !model;
   $("#useImageHistory").checked = imageHistoryMode() === "history";
   input.placeholder = image ? "Опишите изображение…" : "Напишите сообщение…";
   const action = image ? "Создать изображение" : "Отправить";
@@ -664,6 +676,7 @@ function setBusy(value) {
   $("#settingsButton").disabled = value;
   $("#useImageHistory").disabled = value;
   $("#webMode").disabled = value;
+  $("#reasoningEffort").disabled = value;
   $("#attachButton").disabled = value || fileBusy;
   input.disabled = value;
   renderPending();
@@ -1300,8 +1313,12 @@ async function send(mode="new") {
   delete answer.toolUsageNote;
 
   const body = {model:model.id,messages:apiMessages};
-  if (!model.img) body.web_search = continuing ? "off" : state.settings.webMode;
-  if (!model.img && state.settings.temp!=null) body.temperature=state.settings.temp;
+  if (!model.img) {
+    body.web_search = continuing ? "off" : state.settings.webMode;
+    if (state.settings.temp!=null) body.temperature = state.settings.temp;
+    answer.reasoningEffort = reasoningFor(model);
+    if (answer.reasoningEffort !== "auto") body.reasoning_effort = answer.reasoningEffort;
+  }
 
   const encodedBody = JSON.stringify(body);
   const requestSize = new Blob([encodedBody]).size;
@@ -1481,6 +1498,9 @@ function usageNote(usage,model) {
   const outgoing = usage.completion_tokens ?? usage.output_tokens ??
     usage.candidatesTokenCount ?? 0;
   let text = "Токены: "+incoming+" вход + "+outgoing+" выход";
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens ??
+    usage.output_tokens_details?.reasoning_tokens;
+  if (Number.isFinite(reasoning)) text += ", из них на рассуждение — "+reasoning;
 
   if (!model.img && model.mult!=null) {
     const total = usage.total_tokens ?? usage.totalTokenCount ?? incoming+outgoing;
@@ -1579,6 +1599,15 @@ const extensions = {
 $("#newButton").onclick = newChat;
 $("#webMode").onchange = event => {
   state.settings.webMode = event.target.dataset.mode = event.target.value;
+  saveSettings();
+};
+
+$("#reasoningEffort").onchange = event => {
+  const model = currentModel();
+  if (!model || model.img) return;
+  const value = event.target.dataset.mode = event.target.value;
+  if (value === "auto") delete state.settings.reasoningByModel[model.id];
+  else state.settings.reasoningByModel[model.id] = value;
   saveSettings();
 };
 $("#chatSearch").oninput = renderSidebar;
@@ -2006,6 +2035,10 @@ window.addEventListener("pageshow", event => {
   }
   if (!["all","recent","current"].includes(state.settings.textHistory)) state.settings.textHistory = "all";
   if (!["auto","always","off"].includes(state.settings.webMode)) state.settings.webMode = "auto";
+  const savedEfforts = state.settings.reasoningByModel;
+  if (!savedEfforts || typeof savedEfforts !== "object" || Array.isArray(savedEfforts)) {
+    state.settings.reasoningByModel = {};
+  }
   if (
     state.settings.temp!=null &&
     (typeof state.settings.temp!=="number" ||

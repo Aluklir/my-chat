@@ -149,13 +149,15 @@ footer{padding:10px 14px}
 .mode-tabs button[aria-pressed="true"]{background:var(--panel);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
 #contextControl{display:inline-flex;gap:6px;align-items:center;font-size:13px}
 #contextControl input{width:auto;accent-color:var(--accent)}
-#webMode{width:auto;max-width:100%;margin:0 6px 3px;padding:5px 9px;border-radius:12px;color:var(--dim);font-size:14px;min-height:36px}
-#webMode[data-mode="always"]{border-color:var(--accent);color:var(--accent)}
+#textModes{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px;max-width:320px;margin-bottom:4px}
+#textModes label{position:relative;min-width:0}
+#textModes span{position:absolute;top:3px;left:10px;font-size:12px;line-height:1.3;color:var(--dim);pointer-events:none}
+#textModes select{display:block;min-height:48px;padding:18px 4px 2px 6px;border-radius:12px;font-size:16px;cursor:pointer}
+#webMode[data-mode="always"],#reasoningEffort:not([data-mode="auto"]){border-color:var(--accent);color:var(--accent)}
 .web-sources{margin:8px 0;font-size:14px;color:var(--dim)}
 .web-sources summary{cursor:pointer;padding:6px 0}
 .web-sources ol{margin:0;padding-left:24px}
 .web-sources a{color:var(--accent);display:inline-block;padding:5px 0;overflow-wrap:anywhere}
-@media(pointer:coarse){#webMode{min-height:44px;font-size:16px}}
 .image-description{margin:8px 0;color:var(--dim);font-size:13px;white-space:pre-wrap}
 #input{
  resize:none;max-height:230px;min-height:42px;border:0;

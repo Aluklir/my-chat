@@ -82,12 +82,56 @@ class ChatTests(unittest.TestCase):
         cls.addClassCleanup(cls.server.shutdown)
         cls.base = 'http://127.0.0.1:%s' % cls.server.server_port
 
-    def ask(self, query, mode='auto'):
+    def ask(self, query, mode='auto', **options):
         body = {"model": "openai/gpt-6-sol", "messages": [{"role":"system", "content":"persona"},
-                {"role":"user", "content":query}], "web_search":mode}
+                {"role":"user", "content":query}], "web_search":mode, **options}
         with urlopen(Request(self.base+'/api/chat', data=json.dumps(body).encode(),
                              headers={'Content-Type':'application/json'}), timeout=5) as r:
             return [json.loads(line[6:]) for line in r if line.startswith(b'data: {')]
+
+    def test_effort_and_usage(self):
+        usage = {"completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 6}}
+        reply = [{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]},
+                 {"choices":[], "usage":usage}]
+        with patch.object(self.chat, 'BASE', 'https://api.rout.my/v1'), patch.object(
+                self.chat, 'upstream', side_effect=lambda *args: response(reply, True)) as api:
+            for value in ('auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+                with self.subTest(effort=value):
+                    result = self.ask('2+2', 'off', reasoning_effort=value)
+                    payload = api.call_args.args[1]
+                    if value == 'auto':
+                        self.assertNotIn('reasoning_effort', payload)
+                    else:
+                        self.assertEqual(payload['reasoning_effort'], value)
+                    self.assertTrue(payload['stream_options']['include_usage'])
+                    self.assertEqual(result[-1]['usage'], usage)
+
+    def test_invalid_effort_does_not_start_search_or_chat(self):
+        with patch.object(web_search, 'search') as search, patch.object(self.chat, 'upstream') as api:
+            for value in (None, 5, [], {}, 'ultra', 'HIGH'):
+                with self.assertRaises(HTTPError) as error:
+                    self.ask('найди Python', reasoning_effort=value)
+                with error.exception as exc:
+                    self.assertEqual(exc.code, 400)
+            search.assert_not_called()
+            api.assert_not_called()
+
+    def test_rejected_effort_does_not_retry(self):
+        rejected = HTTPError('https://example.org/', 400, 'bad request', {},
+                             io.BytesIO(b'reasoning_effort unsupported with tools'))
+        with patch.object(self.chat, 'upstream', side_effect=rejected) as api:
+            with self.assertRaises(HTTPError) as error:
+                self.ask('2+2', reasoning_effort='max')
+            with error.exception as exc:
+                self.assertEqual(exc.code, 400)
+                self.assertIn('Авто', str(json.load(exc)))
+            api.assert_called_once()
+
+    def test_image_has_no_effort(self):
+        with patch.object(self.chat.Handler, 'image', autospec=True,
+                          side_effect=lambda handler, model, messages: handler.json(200, {})) as image:
+            self.ask('рисунок', model='google/gemini-3-pro-image', reasoning_effort='high')
+            image.assert_called_once()
 
     def test_tool_roundtrip(self):
         call = [{"choices":[{"delta":{"tool_calls":[part]}}]} for part in [
@@ -96,9 +140,11 @@ class ChatTests(unittest.TestCase):
         reply = {"choices":[{"message":{"content":"31415 [1]"},"finish_reason":"stop"}]}
         with patch.object(web_search, 'search', return_value=RESULT) as search, patch.object(
                 self.chat, 'upstream', side_effect=[response(call, True), response(reply)]) as api:
-            events = self.ask('Проверь Python')
+            events = self.ask('Проверь Python', reasoning_effort='medium')
             search.assert_called_once_with('Python')
             self.assertEqual(api.call_count, 2)
+            for request in api.call_args_list:
+                self.assertEqual(request.args[1]['reasoning_effort'], 'medium')
             final = api.call_args.args[1]
             self.assertNotIn('tools', final)
             self.assertEqual(final['messages'][-1]['tool_call_id'], 'call1')
@@ -113,6 +159,7 @@ class ChatTests(unittest.TestCase):
                 self.chat, 'upstream', side_effect=[response(reply, True),response(reply, True)]) as api:
             self.ask('найди Python')
             payload = api.call_args.args[1]
+            self.assertNotIn('reasoning_effort', payload)
             self.assertNotIn('tools', payload)
             self.assertIn('persona', payload['messages'][0]['content'])
             self.assertNotIn('31415', payload['messages'][0]['content'])
