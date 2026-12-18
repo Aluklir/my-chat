@@ -154,7 +154,7 @@ footer{padding:10px 14px}
 #textModes span{position:absolute;top:3px;left:10px;font-size:12px;line-height:1.3;color:var(--dim);pointer-events:none}
 #textModes select{display:block;min-height:48px;padding:18px 4px 2px 6px;border-radius:12px;font-size:16px;cursor:pointer}
 #webMode[data-mode="always"],#reasoningEffort:not([data-mode="auto"]){border-color:var(--accent);color:var(--accent)}
-.web-sources{margin:8px 0;font-size:14px;color:var(--dim)}
+.web-sources{margin:8px 0;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
 .web-sources summary{cursor:pointer;padding:6px 0}
 .web-sources ol{margin:0;padding-left:24px}
 .web-sources a{color:var(--accent);display:inline-block;padding:5px 0;overflow-wrap:anywhere}

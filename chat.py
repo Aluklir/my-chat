@@ -1568,7 +1568,8 @@ class Handler(BaseHTTPRequestHandler):
         def lookup(phrase):
             emit({"searching": True})
             result = web_search.search(phrase)
-            emit({"sources": [{"title": r["title"], "url": r["url"]} for r in result["results"]]})
+            emit({"searchQuery": result["query"], "searchProvider": result["source"],
+                  "sources": [{"title": r["title"], "url": r["url"]} for r in result["results"]]})
             return result
 
         payload = {"model": model, "messages": messages, "stream": True}

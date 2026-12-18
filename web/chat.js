@@ -538,8 +538,10 @@ function messageHTML(message, index) {
       return '<li><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+
         esc(item.title || url)+'</a></li>';
     }).join("");
+    const query = message.searchQuery ? '<div dir="auto">'+esc(message.searchProvider || "Поиск")+
+      ' · '+esc(message.searchQuery)+'</div>' : "";
     if (links) html += '<details class="web-sources"><summary>Источники поиска · '+
-      message.sources.length+'</summary><ol>'+links+'</ol></details>';
+      message.sources.length+'</summary>'+query+'<ol>'+links+'</ol></details>';
   }
   if (busy && index === state.current.messages.length-1) {
     html += '<div class="typing">'+(
@@ -1406,6 +1408,8 @@ async function send(mode="new") {
         if (event.sources) {
           searching = false;
           answer.sources = event.sources;
+          answer.searchQuery = event.searchQuery;
+          answer.searchProvider = event.searchProvider;
         }
         if (event.searchWarning) answer.warnings = [event.searchWarning];
         if (event.searching || event.sources || event.searchWarning) schedulePaint();

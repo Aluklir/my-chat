@@ -6,6 +6,7 @@ import threading
 import unittest
 from urllib.error import HTTPError
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 import web_search
@@ -60,6 +61,61 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(mode("найди demo_secret")[1], "")
         self.assertEqual(mode([{"type":"local_file","id":"file"}])[0], "off")
         self.assertEqual(mode([{"type":"text","text":"Поищи Python"},{"type":"local_file","id":"file"}]), ("direct", "Python"))
+
+    def test_followup_and_retry(self):
+        messages = [
+            {"role": "user", "content": "Расскажи про Cyberpunk 2077"},
+            {"role": "assistant", "content": "См. Яндекс [1] и ТЭК-Торг [2]"},
+            {"role": "user", "content": "А что в патче 2.5?"},
+        ]
+        for mode in ("auto", "always"):
+            self.assertEqual(web_search.search_mode(messages, mode, ""),
+                             ("direct", "Cyberpunk 2077 А что в патче 2.5?"))
+        messages.append({"role": "user", "content": "Поищи ещё раз"})
+        self.assertEqual(web_search.search_mode(messages, "auto", ""),
+                         ("direct", "Cyberpunk 2077 А что в патче 2.5?"))
+        messages.append({"role": "user", "content": "Найди скрытые изменения"})
+        self.assertEqual(web_search.search_mode(messages, "auto", ""),
+                         ("direct", "Cyberpunk 2077 2.5 скрытые изменения"))
+
+    def test_topic_change_and_limits(self):
+        def query(*texts):
+            messages = [{"role": "user", "content": t} for t in texts]
+            return web_search.search_mode(messages, "auto", "")[1]
+        self.assertEqual(query("Cyberpunk 2077", "найди патч для minecraft"), "патч для minecraft")
+        self.assertEqual(query("Cyberpunk 2077 2.4", "Найди патч 2.5"), "Cyberpunk 2077 патч 2.5")
+        self.assertEqual(query("Cyberpunk 2077 патч 2.5", "Поищи в интернете"), "Cyberpunk 2077 патч 2.5")
+        self.assertEqual(query("Cyberpunk 2077 патч 2.5", "Поищи ещё раз"), "Cyberpunk 2077 патч 2.5")
+        self.assertEqual(query("Cyberpunk 2077", "проблема с ласт обновой"), "Cyberpunk 2077 проблема с ласт обновой")
+        self.assertEqual(query("Cyberpunk 2077", "Найди всё про патч 2.5"), "Cyberpunk 2077 всё про патч 2.5")
+        self.assertEqual(query("Cyberpunk 2077", "Найди погоду в Киеве"), "погоду в Киеве")
+        self.assertEqual(query("Найди патч 2.5"), "патч 2.5")
+        self.assertEqual(query("Cyberpunk 2077", "нет " * 100, "Найди патч 2.5"), "патч 2.5")
+        self.assertEqual(query("Cyberpunk 2077", "Найди " + "X " * 200), ("X " * 120).strip())
+
+    def test_context_privacy(self):
+        latest = {"role": "user", "content": "Найди патч 2.5"}
+        for prior in ("Без поиска Cyberpunk 2077", "Cyberpunk 2077 demo_secret", "sk-abcdef12345",
+                      "mail@example.org", "пароль: hello", "Файл «report»: Cyberpunk 2077",
+                      [{"type": "local_file", "id": "example"}], "Мой адрес Лесная 14"):
+            with self.subTest(prior=prior):
+                messages = [{"role": "system", "content": "secret"}, {"role": "user", "content": prior},
+                            {"role": "assistant", "content": "OtherGame 2026"}, latest]
+                self.assertEqual(web_search.search_mode(messages, "auto", "demo_secret"),
+                                 ("direct", "патч 2.5"))
+        prior = [{"type": "text", "text": "Cyberpunk 2077\nФайл «memo»: hidden text"},
+                 {"type": "local_file", "id": "secret"}]
+        messages = [{"role": "user", "content": prior}, latest]
+        self.assertEqual(web_search.search_mode(messages, "auto", ""), ("direct", "Cyberpunk 2077 патч 2.5"))
+        self.assertEqual(web_search.search_mode(messages, "off", ""), ("off", ""))
+        for text, expected in (("Не ищи патч", ("off", "")), ("Найди пароль: hello", ("direct", ""))):
+            latest["content"] = text
+            self.assertEqual(web_search.search_mode(messages, "always", ""), expected)
+
+    def test_links_and_quotes_are_not_search_terms(self):
+        latest = {"role": "user", "content": "> Чужой ответ [1]\nНайди патч 2.5 [2]\nhttps://example.org/..."}
+        messages = [{"role": "user", "content": "Cyberpunk 2077"}, latest]
+        self.assertEqual(web_search.search_mode(messages, "auto", ""), ("direct", "Cyberpunk 2077 патч 2.5"))
 
     def test_price(self):
         items = records_from_api([{"id":"a/test@free", "token_multiplier":0}, {"id":"a/new"},
@@ -152,6 +208,30 @@ class ChatTests(unittest.TestCase):
             self.assertIn('31415', final['messages'][-1]['content'])
             self.assertEqual(events[1]['sources'][0]['url'], 'https://example.org/')
             self.assertEqual(events[-1]['choices'][0]['delta']['content'], '31415 [1]')
+
+    def test_followup_skips_unrelated_results(self):
+        messages = [{"role": "user", "content": "Какие новости про Cyberpunk 2077?"},
+                    {"role": "assistant", "content": "Уточните версию."},
+                    {"role": "user", "content": "Найди в интернете все изменения патча 2.5"}]
+        unrelated = b'<a class="result-link" href="https://example.org/">Yandex</a><td class="result-snippet">TEK-Torg</td>'
+        rss = (b'<rss><channel><item><title>Cyberpunk 2077</title><link>https://example.org/patch</link>'
+               b'<description>Patch notes</description></item></channel></rss>')
+        query = "Cyberpunk 2077 все изменения патча 2.5"
+        with patch.object(web_search, "urlopen", side_effect=[io.BytesIO(unrelated), io.BytesIO(rss)]) as get, patch.object(
+                self.chat, "upstream", return_value=response([{"choices":[{"delta":{"content":"ok"}}]}], True)) as api:
+            events = self.ask("", messages=messages, reasoning_effort="high")
+            self.assertEqual(len(get.call_args_list), 2)
+            for request in get.call_args_list:
+                self.assertEqual(parse_qs(urlsplit(request.args[0].full_url).query)["q"], [query])
+                self.assertNotIn("Authorization", request.args[0].headers)
+            self.assertEqual(events[1]["searchQuery"], query)
+            self.assertEqual(events[1]["searchProvider"], "Bing")
+            self.assertEqual(events[1]["sources"][0]["title"], "Cyberpunk 2077")
+            api.assert_called_once()
+            payload = api.call_args.args[1]
+            self.assertEqual(payload["reasoning_effort"], "high")
+            self.assertIn("Patch notes", payload["messages"][-1]["content"])
+            self.assertNotIn("Yandex", payload["messages"][-1]["content"])
 
     def test_direct_and_off(self):
         reply = [{"choices":[{"delta":{"content":"ok"}}]}]
