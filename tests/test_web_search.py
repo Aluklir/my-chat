@@ -4,13 +4,14 @@ import os
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from urllib.error import HTTPError
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 import web_search
-from models_catalog import records_from_api
+from models_catalog import model_health_snapshot, records_from_api
 
 
 RESULT = {"query": "Python", "source": "DuckDuckGo", "results": [
@@ -134,6 +135,40 @@ class SearchTests(unittest.TestCase):
         self.assertEqual([(i["available"], i["route_status"]) for i in items], [
             (True, "operational"), (True, "degraded"), (False, "unknown"), (True, None), (None, None),
         ])
+
+
+class ModelHealthTests(unittest.TestCase):
+    def test_channel_traffic_and_aggregate(self):
+        routes = [{"id": "a/test@" + name, "route": {"base_model": "a/test"}}
+                  for name in ("live", "off", "probe", "idle")]
+        payload = {
+            "period": "24h", "generated_at": "2026-12-20T14:10:00Z",
+            "models": [{"id": "a/test"}, {"id": "a/skip", "uptime_skipped": True},
+                       {"id": "a/slow"}, {"id": "a/new"}] + routes,
+            "health": {"a/test": {"status": "outage"},
+                       "a/slow": {"status": "healthy", "last_request_sample": 20, "last_request_failures": 5}},
+            "timeline": {"a/test": [[12, 4, 100], [20, 12, 100], [2, 2, 100]],
+                         "a/test@live": [[2, 1, 100], [8, 0, 200]],
+                         "a/test@off": [[4, 2, 125], None],
+                         "a/test@probe": [[1, 1, 80, 1, 1]],
+                         "a/test@idle": [[5, 0, 100], None, None]},
+        }
+        now = datetime(2026, 12, 20, 14, 10, tzinfo=timezone.utc).timestamp()
+        stats = model_health_snapshot(payload, now)["models"]
+        self.assertEqual(stats["a/test@live"], {"status": "operational", "requests": 10,
+                                               "errors": 1, "latency_ms": 180, "availability": 0.5})
+        self.assertEqual(stats["a/test"]["status"], "operational")
+        self.assertAlmostEqual(stats["a/test"]["availability"], 2 / 3)
+        self.assertEqual(stats["a/test"]["requests"], 34)
+        self.assertEqual(stats["a/test@off"]["status"], "outage")
+        self.assertEqual(stats["a/test@probe"]["status"], "degraded")
+        self.assertEqual(stats["a/test@probe"]["availability"], 1)
+        self.assertEqual(stats["a/test@idle"]["status"], "idle")
+        self.assertEqual(stats["a/skip"]["status"], "skipped")
+        self.assertEqual(stats["a/slow"]["status"], "degraded")
+        self.assertEqual(stats["a/new"]["status"], "idle")
+        with self.assertRaises(ValueError):
+            model_health_snapshot(payload, now + 600)
 
 
 class ChatTests(unittest.TestCase):
@@ -323,6 +358,44 @@ class ChatTests(unittest.TestCase):
             self.assertFalse(fresh["stale"])
             self.assertEqual(fresh["models"][0]["route_status"], "operational")
             self.assertEqual(get.call_count, 3)
+
+    def test_health_is_separate_from_access_and_catalog(self):
+        model = "google/gemini-3.8-flash"
+        entries = [{"id": model, "is_available": True, "endpoints": ["v1/chat/completions"]},
+                   {"id": "a/voice", "endpoints": ["v1/audio/speech"]}]
+        snapshot = {"period": "24h", "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "models": [{"id": model}, {"id": "a/voice"}, {"id": "a/monitored"}],
+                    "health": {model: {"status": "outage", "last_request_sample": 20,
+                                       "last_request_failures": 20}}, "timeline": {}}
+        with patch.multiple(self.chat, MODEL_SOURCE="bundled", MODEL_FIRST_PAGE=True, MODEL_LAST_REFRESH=0,
+                            MODEL_NEXT_POLL=0, MODEL_IDS=set(), BASE="https://api.rout.my/v1",
+                            MODELS=[], OTHER_MODELS=[], MODEL_MAP={}, IMG_IDS=set(), MODEL_HEALTH=None), patch.object(
+                self.chat, "load_public_plans", return_value={}), patch.object(
+                self.chat.urllib.request, "urlopen", side_effect=[
+                    response({"data": entries}), response(snapshot),
+                    response({"data": entries}), OSError("offline"),
+                    OSError("catalog offline"), response(snapshot)]) as get:
+            initial = self.chat.visit_models()
+            self.assertTrue(initial["models"][0]["available"])
+            self.assertEqual(initial["models"][0]["health"]["status"], "outage")
+            self.assertEqual({m["id"] for m in initial["other"]}, {"a/voice", "a/monitored"})
+            self.assertEqual(set(self.chat.MODEL_MAP), {model})
+            self.assertIn("Authorization", get.call_args_list[0].args[0].headers)
+            self.assertNotIn("Authorization", get.call_args_list[1].args[0].headers)
+            with urlopen(self.base + "/api/models/status", timeout=5) as reply:
+                status = json.load(reply)
+            self.assertEqual(status["count"], 1)
+            self.assertEqual(status["catalog_count"], 3)
+            self.assertEqual(status["health_count"], 3)
+            self.assertEqual(status["health_updated"], initial["health_updated"])
+            without_health = self.chat.visit_models()
+            self.assertFalse(without_health["stale"])
+            self.assertTrue(without_health["health_unavailable"])
+            self.assertIsNone(without_health["models"][0]["health"])
+            without_catalog = self.chat.visit_models()
+            self.assertTrue(without_catalog["stale"])
+            self.assertIsNone(without_catalog["models"][0]["available"])
+            self.assertEqual(without_catalog["models"][0]["health"]["status"], "outage")
 
     def test_startup_cache_does_not_report_old_status(self):
         saved = {"updated": 123456, "models": [{"id": "a/test", "available": True,

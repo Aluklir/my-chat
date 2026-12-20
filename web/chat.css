@@ -137,10 +137,9 @@ header {
 }
 .model-status::before {content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor}
 .model-status[data-status="operational"] {color: #82dbb1; color: light-dark(#196644, #82dbb1)}
-.model-status[data-status="available"] {color: var(--accent)}
 .model-status:is([data-status="degraded"], [data-status="stale"]) {color: var(--theme-warning)}
-.model-status:is([data-status="unavailable"], [data-status="missing"]) {color: var(--error)}
-.model-status:is([data-status="unknown"], [data-status="stale"])::before {background: none; border: 1.5px solid currentColor}
+.model-status:is([data-status="outage"], [data-status="missing"], .no-access) {color: var(--error)}
+.model-status:is([data-status="unknown"], [data-status="idle"], [data-status="skipped"], [data-status="stale"])::before {background: none; border: 1.5px solid currentColor}
 #modelButton::after, #textModes label::after, .settings-hub button::after {
   content: "";
   width: 6px;
@@ -503,6 +502,9 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
 .model-row {position: relative; display: flex; align-items: center; border-radius: 12px; margin-bottom: 2px}
 .model-row:hover {background: var(--theme-glow)}
 .model-row.selected {background: var(--theme-selected)}
+.monitor-row {padding: 9px 12px; line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: anywhere}
+#healthTime {white-space: nowrap; font-variant-numeric: tabular-nums}
+.catalog-meta:has(#healthTime:not([hidden])) {padding-right: 8px}
 .model-row .model-pick, .model-row .model-pick:hover {
   flex: 1;
   display: flex;
@@ -638,7 +640,9 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
   #filterCount {position: absolute; right: 0; top: -5px; line-height: 19px}
   .mode-tabs button {flex: 1 1 auto; font-size: 14px; padding: 5px}
   .mode-tabs .icon {width: 19px; height: 19px}
-  .mode-tabs [data-model-type="favorites"] {max-width: 52px; min-width: 44px}
+  .mode-tabs :is([data-model-type="favorites"], [data-model-type="monitor"]) {max-width: 50px; min-width: 44px}
+  .model-info .model-status {margin-left: 5px; white-space: normal}
+  .model-status::before {flex: none}
   .model-group > .model-row .model-info {margin-right: 40px}
   .variant-toggle {min-width: 44px; gap: 0}
   .variant-hint {display: none}

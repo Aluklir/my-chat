@@ -145,6 +145,7 @@ from models_catalog import (
     MODEL_MAP,
     IMG_IDS,
     default_image_route,
+    model_health_snapshot,
     records_from_api,
 )
 
@@ -158,6 +159,9 @@ MODEL_NEXT_POLL = 0.0
 MODEL_SOURCE = "bundled"
 MODEL_FIRST_PAGE = True
 MODEL_IDS = set()
+OTHER_MODELS = []
+MODEL_HEALTH = None
+MODEL_HEALTH_URL = "https://status.rout.my/api/custom/model-health?period=24h"
 PUBLIC_MODELS_URL = "https://rout.my/api/public/models"
 PUBLIC_PLANS_URL = "https://rout.my/api/public/landing/plans"
 
@@ -174,9 +178,21 @@ def _write_model_cache(payload):
     except OSError:
         pass
 
+def load_model_health():
+    # Публичная статистика никогда не получает ключ пользователя.
+    try:
+        request = urllib.request.Request(MODEL_HEALTH_URL, headers={"User-Agent": UA, "Accept": "application/json"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            data = json.loads(read_limited(response, 4 * 1024 * 1024))
+        return model_health_snapshot(data, time.time())
+    except Exception as exc:
+        print("[models] health unavailable: %s" % safe_detail(exc, 300), flush=True)
+        return None
+
+
 def refresh_models(force=False, reuse_plans=False):
     global MODELS, MODEL_MAP, IMG_IDS, MODEL_LAST_REFRESH, MODEL_SOURCE, MODEL_IDS
-    global MODEL_NEXT_POLL
+    global MODEL_NEXT_POLL, OTHER_MODELS, MODEL_HEALTH
     with MODEL_LOCK:
         if not force and time.monotonic() < MODEL_NEXT_POLL:
             return MODELS
@@ -192,7 +208,7 @@ def refresh_models(force=False, reuse_plans=False):
             entries = value.get("data", []) if isinstance(value, dict) else []
             if not isinstance(entries, list) or not entries:
                 raise ValueError("Неизвестный формат /models")
-            old = {item.get("id"): item for item in MODELS if isinstance(item, dict)}
+            old = {item["id"]: item for item in MODELS + OTHER_MODELS}
             plans = {}
             ids = {item["id"] for item in entries
                    if isinstance(item, dict) and isinstance(item.get("id"), str)}
@@ -205,16 +221,20 @@ def refresh_models(force=False, reuse_plans=False):
             if not usable:
                 raise ValueError("Нет поддерживаемых моделей в /models")
             MODELS = usable
+            OTHER_MODELS = [item for item in live if item["type"] not in ("Chat", "Images")]
             MODEL_IDS = ids
             MODEL_SOURCE = "live"
             MODEL_LAST_REFRESH = time.time()
-            _write_model_cache({"updated": MODEL_LAST_REFRESH, "models": MODELS})
+            _write_model_cache({"updated": MODEL_LAST_REFRESH, "models": MODELS, "other": OTHER_MODELS})
         except Exception as exc:
             if MODEL_SOURCE == "bundled":
                 cached = _read_model_cache()
                 items = cached.get("models")
                 if isinstance(items, list) and items and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in items):
                     MODELS = items
+                    other = cached.get("other")
+                    if isinstance(other, list):
+                        OTHER_MODELS = [m for m in other if isinstance(m, dict) and isinstance(m.get("id"), str)]
                     updated = cached.get("updated")
                     MODEL_LAST_REFRESH = updated if type(updated) in (float, int) and 0 < updated <= time.time() else 0
                     MODEL_SOURCE = "cache"
@@ -223,7 +243,18 @@ def refresh_models(force=False, reuse_plans=False):
             if MODEL_SOURCE == "cache":
                 # Сохраняем каталог и цены, но старые статусы уже не достоверны.
                 MODELS = [dict(item, available=None, route_status=None, live=False) for item in MODELS]
+                OTHER_MODELS = [dict(item, available=None, route_status=None, live=False) for item in OTHER_MODELS]
             print("[models] refresh failed: %s" % safe_detail(exc, 300), flush=True)
+        MODEL_HEALTH = load_model_health() if BASE == "https://api.rout.my/v1" else None
+        summaries = MODEL_HEALTH["models"] if MODEL_HEALTH else {}
+        MODELS = [dict(m, health=summaries.get(m["id"])) for m in MODELS]
+        OTHER_MODELS = [dict(m, health=summaries.get(m["id"])) for m in OTHER_MODELS
+                        if not m.get("monitor_only")]
+        # Статистика не расширяет список допустимых адресатов /api/chat.
+        known = {m["id"] for m in MODELS + OTHER_MODELS}
+        missing = [{"id": name} for name in summaries if name not in known]
+        OTHER_MODELS.extend(dict(m, type="Other", monitor_only=True, health=summaries[m["id"]])
+                            for m in records_from_api(missing))
         MODEL_NEXT_POLL = time.monotonic() + MODEL_POLL_SECONDS
         MODEL_MAP = {item["id"]: item for item in MODELS}
         IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
@@ -270,6 +301,10 @@ def visit_models(poll=False):
         MODEL_FIRST_PAGE = False
         return {
             "models": MODELS, "stale": MODEL_SOURCE != "live",
+            "other": OTHER_MODELS,
+            "health_updated": MODEL_HEALTH["updated"] if MODEL_HEALTH else None,
+            "health_unavailable": BASE == "https://api.rout.my/v1" and MODEL_HEALTH is None,
+            "approximate": bool(MODEL_HEALTH and MODEL_HEALTH["approximate"]),
             "updated": MODEL_LAST_REFRESH,
             "poll_after": max(1, math.ceil(MODEL_NEXT_POLL - time.monotonic())),
         }
@@ -1213,6 +1248,9 @@ class Handler(BaseHTTPRequestHandler):
                 "source": MODEL_SOURCE,
                 "updated": MODEL_LAST_REFRESH,
                 "count": len(MODELS),
+                "catalog_count": len(MODELS) + len(OTHER_MODELS),
+                "health_count": len(MODEL_HEALTH["models"]) if MODEL_HEALTH else 0,
+                "health_updated": MODEL_HEALTH["updated"] if MODEL_HEALTH else None,
                 "mode": "poll",
                 "poll_seconds": MODEL_POLL_SECONDS,
             })

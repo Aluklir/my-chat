@@ -4,8 +4,8 @@
 Free, Pro и Not in public plans намеренно исключены.
 """
 
-import json
 import math
+from datetime import datetime
 
 ROWS = """
 anthropic/claude-haiku-5.5|Chat|0.5|Basic
@@ -179,8 +179,7 @@ def records_from_api(entries, previous=None, plan_info=None):
 
     Шлюзы OpenAI-совместимого типа возвращают разные дополнительные поля,
     поэтому тип определяется по нескольким распространённым признакам.
-    Неподдерживаемые сейчас embedding/video/audio записи сохраняются только
-    в model-info, а в чат попадают текстовые и image-модели.
+    Модели без поддержки отправки остаются в мониторинге.
     """
     previous = previous or {}
     plan_info = plan_info or {}
@@ -193,16 +192,21 @@ def records_from_api(entries, previous=None, plan_info=None):
         if not identifier or identifier in seen or "/" not in identifier:
             continue
         seen.add(identifier)
-        blob = json.dumps(entry, ensure_ascii=False).lower()
         endpoints = entry.get("endpoints") if isinstance(entry.get("endpoints"), list) else []
         endpoint_text = " ".join(str(item).lower() for item in endpoints)
         kind = str(entry.get("type") or entry.get("model_type") or "").lower()
-        if any(word in endpoint_text or word in blob or word in kind for word in ("embedding", "embed")):
+        # Описание маршрута может упоминать другие возможности модели.
+        hints = endpoint_text or (kind + " " + identifier.lower())
+        if "embed" in hints:
             model_type = "Embeddings"
-        elif any(word in endpoint_text or word in blob or word in kind for word in ("image", "vision", "diffusion")):
+        elif "video" in hints:
+            model_type = "Video"
+        elif any(word in hints for word in ("audio", "tts", "speech")):
+            model_type = "Audio"
+        elif "systemone" in hints:
+            model_type = "System One"
+        elif any(word in hints for word in ("image", "vision", "diffusion")):
             model_type = "Images"
-        elif any(word in endpoint_text or word in blob or word in kind for word in ("video", "audio", "tts", "speech", "systemone")):
-            model_type = "Other"
         else:
             model_type = "Chat"
         provider, name = identifier.split("/", 1)
@@ -263,3 +267,103 @@ def records_from_api(entries, previous=None, plan_info=None):
             "max_output_tokens": output_tokens or (known or {}).get("max_output_tokens"),
         })
     return result
+
+
+def _current_health(item):
+    status = str(item.get("status", "")).lower()
+    if item.get("uptime_skipped") or item.get("skip_uptime_monitoring") or status in ("skipped", "skip", "disabled", "ignored"):
+        return "skipped"
+    if status in ("outage", "down", "red"):
+        return "outage"
+    if (item.get("last_request_failures") or 0) >= (item.get("health_yellow_failures") or 5):
+        return "degraded"
+    if (item.get("last_request_sample") or 0) > 0 or status in ("healthy", "operational"):
+        return "operational"
+    if status in ("degraded", "warning", "yellow"):
+        return "degraded"
+    return "idle" if status == "unknown" else "unknown"
+
+
+def _single_probe_failure(cell):
+    return len(cell) >= 4 and cell[3] >= cell[0] and (len(cell) == 4 or cell[4] < 2)
+
+
+def _channel_health(cells):
+    # У каналов нет выборки из 20 запросов. Сайт смотрит два последних
+    # интервала, причём одиночный сбой контрольного запроса не означает отказ.
+    for cell in reversed(cells[-2:]):
+        if not cell or not cell[0]:
+            continue
+        rate = cell[1] / cell[0]
+        if rate >= 0.5 and not _single_probe_failure(cell):
+            return "outage"
+        return "degraded" if rate >= 0.1 else "operational"
+    return "idle"
+
+
+def _availability(cells, routes=()):
+    # Каждый интервал с трафиком имеет одинаковый вес независимо от числа запросов.
+    total = working = 0
+    for index, cell in enumerate(cells):
+        if not cell or not cell[0]:
+            continue
+        total += 1
+        active = [row[index] for row in routes if index < len(row) and row[index] and row[index][0]]
+        if _single_probe_failure(cell) or any(c[1] * 2 < c[0] for c in active or [cell]):
+            working += 1
+    return working / total if total else None
+
+
+def model_health_snapshot(payload, now):
+    """Сводка публичной страницы Routmy за 24 ч по точным ID моделей и каналов."""
+    generated = datetime.fromisoformat(payload["generated_at"].replace("Z", "+00:00")).timestamp()
+    if payload["period"] != "24h" or not -120 <= now - generated <= 300:
+        raise ValueError("Устаревшая статистика Routmy")
+    health, timeline = payload["health"], payload["timeline"]
+    result, channels = {}, {}
+    for model in payload["models"]:
+        identifier = model["id"]
+        if not isinstance(identifier, str) or "/" not in identifier:
+            continue
+        item = health.get(identifier)
+        cells = timeline.get(identifier) or []
+        parent = (model.get("route") or {}).get("base_model")
+        if model.get("uptime_skipped") or model.get("skip_uptime_monitoring"):
+            status = "skipped"
+        elif item:
+            status = _current_health(item)
+        elif parent:
+            status = _channel_health(cells)
+        else:
+            status = "idle"
+        if parent and status != "skipped":
+            channels.setdefault(parent, []).append(identifier)
+        traffic = [cell for cell in cells if cell and cell[0] > 0]
+        requests = sum(cell[0] for cell in traffic)
+        errors = sum(cell[1] for cell in traffic)
+        latency = sum(cell[0] * cell[2] for cell in traffic)
+        result[identifier] = {
+            "status": status, "requests": requests, "errors": errors,
+            "latency_ms": round(latency / requests) if requests else None,
+        }
+        if parent:
+            result[identifier]["availability"] = _availability(cells)
+
+    # Основная модель доступна через любой рабочий канал. Отсутствие
+    # трафика у всех каналов оставляет в силе собственный статус модели.
+    for parent, ids in channels.items():
+        if parent not in result or result[parent]["status"] == "skipped":
+            continue
+        result[parent]["availability"] = _availability(
+            timeline.get(parent) or [], [timeline.get(key) or [] for key in ids])
+        states = [result[key]["status"] for key in ids
+                  if result[key]["status"] in ("operational", "degraded", "outage")]
+        if not states:
+            continue
+        working = len(states) - states.count("outage")
+        result[parent]["status"] = (
+            "outage" if not working else "degraded" if working * 2 < len(states) else "operational"
+        )
+    if not result:
+        raise ValueError("Пустая статистика Routmy")
+    return {"updated": generated, "models": result, "approximate": bool(payload.get("approximate"))}

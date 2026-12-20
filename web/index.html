@@ -46,6 +46,7 @@
   <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></symbol>
   <symbol id="contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></symbol>
   <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8.3 8.3 0 1 0-2 7"/></symbol>
+  <symbol id="activity" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
 </svg>
 <aside id="sidebar" aria-label="История чатов">
   <div class="side-heading">
@@ -159,10 +160,12 @@
             <option value="all">Все статусы</option>
             <option value="hideUnavailable">Скрыть недоступные</option>
             <option value="operational">Работают</option>
-            <option value="available">Доступны без статуса</option>
             <option value="degraded">Есть сбои</option>
-            <option value="unavailable">Недоступны</option>
-            <option value="unknown">Нет данных о работе</option>
+            <option value="outage">Отказ</option>
+            <option value="unavailable">Нет доступа по ключу</option>
+            <option value="idle">Нет запросов</option>
+            <option value="skipped">Не отслеживаются</option>
+            <option value="unknown">Нет данных</option>
           </select>
         </label>
         <button type="button" id="resetFilters">Сбросить фильтры</button>
@@ -173,6 +176,7 @@
       <button type="button" data-model-type="chat" aria-pressed="false">Текст</button>
       <button type="button" data-model-type="images" aria-pressed="false">Изображения</button>
       <button type="button" data-model-type="favorites" aria-label="Избранное" title="Избранное" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#favorite"/></svg><span>Избранное</span></button>
+      <button type="button" data-model-type="monitor" title="Мониторинг всех моделей" aria-label="Мониторинг всех моделей" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg><span>Мониторинг</span></button>
     </div>
     <div class="catalog-body">
       <div class="providers">
@@ -183,6 +187,7 @@
         <div class="catalog-meta">
           <select id="modelProvider" aria-label="Поставщик"><option value="">Все поставщики</option></select>
           <span id="modelCount" role="status"></span>
+          <span id="healthTime" hidden>За 24 ч</span>
           <button id="quotaSort" title="Сортировать по расходу квоты" aria-label="Сортировать по расходу квоты">Расход <span aria-hidden="true">↕</span></button>
         </div>
         <div id="modelList" role="group" aria-label="Модели"></div>

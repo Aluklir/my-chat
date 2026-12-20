@@ -25,6 +25,12 @@ const formatHint = (
 const state = {
   chats:[],
   models:[],
+  otherModels:[],
+  healthUpdated:0,
+  healthUnavailable:false,
+  legacyCatalog:false,
+  approximate:false,
+  catalogOffline:false,
   catalogStale:false,
   catalogUpdated:0,
   current:null,
@@ -121,29 +127,33 @@ function currentModel() {
 }
 
 const statusLabels = {
-  operational:"Работает", degraded:"Есть сбои", unavailable:"Недоступна",
-  available:"Доступна", unknown:"Нет данных", stale:"Не проверено", missing:"Нет в списке"
+  operational:"Работает", degraded:"Есть сбои", outage:"Отказ",
+  idle:"Нет запросов", skipped:"Не отслеживается",
+  unknown:"Нет данных", stale:"Не проверено", missing:"Нет в списке"
 };
 
 function modelStatus(model) {
+  if (!state.catalogOffline && model?.health) return model.health.status;
   if (state.catalogStale) return "stale";
   if (!model) return "missing";
-  if (model.available === false) return "unavailable";
-  if (!model.route_status && model.available === true) return "available";
   switch (model.route_status) {
     case "operational": return "operational";
     case "degraded": case "partial_outage": return "degraded";
-    case "down": case "outage": case "major_outage": case "unavailable": return "unavailable";
+    case "down": case "outage": case "major_outage": case "unavailable": return "outage";
     default: return "unknown";
   }
 }
 
+function noAccess(model) {
+  return !state.catalogStale && model?.available === false;
+}
+
 function statusDescription(model, status) {
-  if (status === "stale") return "Не удалось обновить статусы моделей";
-  if ((status === "available" || status === "unknown") && model.available === true) {
-    return "Модель доступна. Нет данных о работе маршрута";
-  }
-  return statusLabels[status];
+  const parts = [statusLabels[status]];
+  if (noAccess(model)) parts.push("Нет доступа по ключу");
+  if (!state.catalogStale && model?.available === true) parts.push("Доступ разрешён");
+  if (!model?.health && model?.route_status && !state.catalogStale) parts.push("По данным маршрута");
+  return parts.join(" · ");
 }
 
 // Идентификаторы для запросов и поиска остаются без изменений.
@@ -278,7 +288,7 @@ function canonicalModelId(value) {
 function normalizeModel() {
   if (!state.models.length || !state.current) return;
 
-  const usable = state.models.filter(item => modelStatus(item) !== "unavailable");
+  const usable = state.models.filter(item => !noAccess(item) && modelStatus(item) !== "outage");
   const preferred = usable.find(
     item=>!item.img && item.tier==="Basic" && !item.variant
   ) || usable[0] || state.models[0];
@@ -754,7 +764,9 @@ function renderHeader() {
   const indicator = $("#currentModelStatus");
   indicator.hidden = !state.current?.model || !state.models.length;
   indicator.dataset.status = status;
-  indicator.textContent = ["operational", "available", "unknown"].includes(status) ? "" : statusLabels[status];
+  indicator.textContent = noAccess(model) ? "Нет доступа" :
+    ["operational", "unknown", "idle", "skipped"].includes(status) ? "" : statusLabels[status];
+  indicator.classList.toggle("no-access", noAccess(model));
   const detail = indicator.hidden ? "" : " · " + statusDescription(model, status);
   $("#modelButton").setAttribute("aria-label", (image ? "Изображения" : "Модель чата") + " · " + title + detail);
   $("#modelButton").title = (model?.id || title) + detail;
@@ -913,8 +925,9 @@ function setCatalogFilters(open) {
 }
 catalogFilters.onclick = () => setCatalogFilters($("#modelFilters").hidden);
 
-function resetCatalog() {
-  modelType = "all";
+function resetCatalog(type="all") {
+  modelType = type;
+  updateCatalogOptions();
   modelSearch.value = "";
   providerSelect.value = "";
   providerList.scrollTop = 0;
@@ -928,8 +941,12 @@ function modelTier(model) {
   return tier && tier !== "Unknown" ? tier : "";
 }
 
+function catalogModels() {
+  return modelType === "monitor" ? state.models.concat(state.otherModels) : state.models;
+}
+
 function updateCatalogOptions() {
-  const tiers = [...new Set(state.models.map(modelTier).filter(Boolean))];
+  const tiers = [...new Set(catalogModels().map(modelTier).filter(Boolean))];
   const select = $("#modelTierFilter");
   const old = select.value;
   select.replaceChildren(new Option("Все тарифы", "all"), ...tiers.map(tier => new Option(tier, tier)));
@@ -942,7 +959,7 @@ function renderProviders(models) {
   const active = providerSelect.value;
   const counts = new Map();
   for (const model of models) counts.set(model.provider, (counts.get(model.provider) || 0) + 1);
-  const ids = [...new Set(state.models.map(model => model.provider))]
+  const ids = [...new Set(catalogModels().map(model => model.provider))]
     .sort((a,b) => modelCollator.compare(providerTitle(a), providerTitle(b)));
   const options = [new Option("Все поставщики", "")];
   const buttons = document.createDocumentFragment();
@@ -977,30 +994,34 @@ function matchingModels() {
   const tier = $("#modelTierFilter").value;
   const variants = $("#modelVariants").value;
   const sort = $("#modelSort").value;
-  const statusFilter = state.catalogStale ? "all" : $("#modelStatusFilter").value;
+  const statusFilter = $("#modelStatusFilter").disabled ? "all" : $("#modelStatusFilter").value;
   const favorites = new Set(state.settings.favorites);
-  const matches = state.models.filter(model => {
+  const matches = catalogModels().filter(model => {
     if (modelType === "favorites" && !favorites.has(model.id)) return false;
     if ((modelType === "chat" && model.img) || (modelType === "images" && !model.img)) return false;
     if (tier !== "all" && modelTier(model) !== tier) return false;
     if (variants === "base" && model.variant) return false;
     const status = modelStatus(model);
     if (statusFilter === "hideUnavailable") {
-      if (status === "unavailable") return false;
+      if (noAccess(model) || status === "outage") return false;
+    } else if (statusFilter === "unavailable") {
+      if (!noAccess(model)) return false;
     } else if (statusFilter !== "all" && statusFilter !== status) return false;
     const searchable = [model.id, modelTitle(model.name || model.id), providerTitle(model.provider),
-      modelTier(model), model.type, model.img ? "изображения" : "текст"].join(" ").toLowerCase();
+      modelTier(model), model.type, modelKinds[model.type]].join(" ").toLowerCase();
     return words.every(word => searchable.includes(word));
   });
   renderProviders(matches);
   const result = providerSelect.value ? matches.filter(m => m.provider === providerSelect.value) : matches;
-  const grouped = variants === "group" && sort === "version" && modelType !== "favorites" &&
+  const grouped = variants === "group" && sort === "version" && modelType !== "favorites" && modelType !== "monitor" &&
     ["all", "hideUnavailable"].includes(statusFilter);
   const pin = !words.length && sort === "version" && modelType !== "favorites";
   const priority = model => {
+    if (modelType === "monitor") return sort === "version" ?
+      {outage:0, degraded:1, operational:2}[modelStatus(model)] ?? 3 : 0;
     if (pin && model.id === state.current?.model) return 0;
     if (pin && favorites.has(model.id)) return 1;
-    return modelStatus(model) === "unavailable" ? 3 : 2;
+    return noAccess(model) || modelStatus(model) === "outage" ? 3 : 2;
   };
   result.sort((a,b) => {
     if (sort === "costAsc" || sort === "costDesc") {
@@ -1016,7 +1037,7 @@ function matchingModels() {
   const parents = new Map();
   if (grouped) {
     for (const model of result) {
-      if (!model.variant && modelStatus(model) !== "unavailable") parents.set(model.id, model);
+      if (!model.variant && !noAccess(model) && modelStatus(model) !== "outage") parents.set(model.id, model);
     }
   }
   const children = new Map();
@@ -1038,11 +1059,40 @@ function updateStar(button, model) {
   button.setAttribute("aria-label", button.title + " · " + model.id);
 }
 
+const modelKinds = {Chat:"Текст", Images:"Изображения", Video:"Видео", Audio:"Аудио",
+  Embeddings:"Эмбеддинги", "System One":"System One", Other:"Только мониторинг"};
+
+function healthSummary(model) {
+  const health = model.health;
+  if (!health || state.catalogOffline) return "Статистика недоступна";
+  if (health.status === "skipped" && !health.requests) return "";
+  if (!health.requests) return "За сутки запросов нет";
+  const percent = value => value.toLocaleString("ru-RU", {style:"percent", maximumFractionDigits:2});
+  const availability = health.availability == null ? "" : "Доступность " + percent(health.availability) + " · ";
+  return (state.approximate ? "≈ " : "") + availability +
+    percent(1 - health.errors / health.requests) + " успешных запросов · Ошибок " +
+    health.errors.toLocaleString("ru-RU") + " из " + health.requests.toLocaleString("ru-RU") +
+    " · " + health.latency_ms.toLocaleString("ru-RU") + " мс";
+}
+
 function createModelRow(model, child=false) {
   const selected = model.id === state.current?.model;
   const row = document.createElement("div");
   row.className = "model-row" + (selected ? " selected" : "") + (child ? " variant-row" : "");
   row.dataset.id = model.id;
+  const status = modelStatus(model);
+  const detail = statusDescription(model, status);
+  const badge = '<span class="model-status" data-status="' + esc(status) + '">' +
+    esc(statusLabels[status]) + '</span>' + (noAccess(model) ? ' · Нет доступа' : '');
+  if (modelType === "monitor") {
+    row.classList.add("monitor-row");
+    row.title = detail;
+    const summary = healthSummary(model);
+    row.innerHTML = '<div class="model-info"><strong>' + esc(model.id) + '</strong><small>' +
+      esc(modelKinds[model.type]) + badge + '</small>' +
+      (summary ? '<small>' + esc(summary) + '</small>' : '') + '</div>';
+    return row;
+  }
   const pick = document.createElement("button");
   pick.className = "model-pick";
   pick.setAttribute("aria-pressed", String(selected));
@@ -1051,15 +1101,13 @@ function createModelRow(model, child=false) {
   const title = modelTitle(model.name || model.id);
   const description = [providerTitle(model.provider), modelTier(model)].filter(Boolean).join(" · ");
   const price = modelPrice(model);
-  const status = modelStatus(model);
-  const detail = statusDescription(model, status);
   pick.title = model.id + " · " + detail;
   pick.setAttribute("aria-label", [title, type, description, price, detail].filter(Boolean).join(", "));
   pick.innerHTML =
     '<svg class="icon kind-icon kind-' + icon + '" aria-hidden="true"><use href="#' + icon + '"/></svg>' +
     '<span class="model-info"><strong>' + esc(title) + '</strong><small>' +
     esc(selected && model.img ? type + " · " + description : description) +
-    '<span class="model-status" data-status="' + status + '">' + statusLabels[status] + '</span></small></span>' +
+    badge + '</small></span>' +
     '<span class="model-price" title="Множитель расхода квоты">' + esc(price) + '</span>';
   const star = document.createElement("button");
   star.className = "star icon-button";
@@ -1112,12 +1160,20 @@ function catalogMessage(title, text, action, callback) {
 }
 
 function renderModelList() {
+  const monitor = modelType === "monitor";
+  renderCatalogStatus();
+  modelList.tabIndex = monitor ? 0 : -1;
+  $("#healthTime").hidden = !monitor;
+  $("#quotaSort").hidden = monitor;
+  $("#modelSort").options[0].textContent = monitor ? "Сначала со сбоями" : "По версиям";
+  $("#modelVariants").options[0].textContent = monitor ? "Все варианты" : "Сгруппировать";
+  $("#modelVariants").options[1].hidden = monitor && $("#modelVariants").value !== "all";
   for (const button of document.querySelectorAll("[data-model-type]")) {
     button.setAttribute("aria-pressed", String(button.dataset.modelType === modelType));
   }
   const sort = $("#modelSort").value;
   const filters = [$("#modelTierFilter").value !== "all", sort !== "version",
-    $("#modelVariants").value !== "group", !state.catalogStale && $("#modelStatusFilter").value !== "all"].filter(Boolean).length;
+    $("#modelVariants").value !== "group", !$("#modelStatusFilter").disabled && $("#modelStatusFilter").value !== "all"].filter(Boolean).length;
   $("#filterCount").hidden = !filters;
   $("#filterCount").textContent = filters;
   catalogFilters.setAttribute("aria-label", "Фильтры и сортировка" + (filters ? " · Активно " + filters : ""));
@@ -1130,7 +1186,7 @@ function renderModelList() {
   const {rows, children, count} = matchingModels();
   modelList.replaceChildren();
   modelList.scrollTop = 0;
-  $("#modelCount").textContent = "Моделей · " + count;
+  $("#modelCount").textContent = (monitor ? "Модели и варианты · " : "Моделей · ") + count;
   if (!state.models.length) {
     $("#modelCount").textContent = catalogLoading ? "Загрузка…" : "Нет моделей";
     if (catalogLoading) return catalogMessage("Загружаем модели…");
@@ -1145,8 +1201,8 @@ function renderModelList() {
     return catalogMessage(noFavorites ? "Избранное пока пусто" : "Модели не найдены",
       noFavorites ? "Нажмите звезду рядом с нужной моделью." : "Измените запрос или уберите фильтры.",
       noFavorites ? "Все модели" : "Сбросить поиск и фильтры", () => {
-        resetCatalog();
-        (touchKeyboard.matches ? $('[data-model-type="all"]') : modelSearch).focus();
+        resetCatalog(monitor ? "monitor" : "all");
+        (touchKeyboard.matches ? $('[data-model-type][aria-pressed="true"]') : modelSearch).focus();
       });
   }
   const fragment = document.createDocumentFragment();
@@ -1952,8 +2008,11 @@ $("#reasoningEffort").onchange = event => {
 $("#chatSearch").oninput = renderSidebar;
 for (const button of document.querySelectorAll("[data-model-type]")) {
   button.onclick = () => {
-    if (modelType === "favorites" || button.dataset.modelType === "favorites") providerSelect.value = "";
+    if (["monitor", "favorites"].includes(modelType) || ["monitor", "favorites"].includes(button.dataset.modelType)) {
+      providerSelect.value = "";
+    }
     modelType = button.dataset.modelType;
+    updateCatalogOptions();
     renderModelList();
   };
 }
@@ -2366,17 +2425,23 @@ function showCatalogError(error) {
 let catalogTimer, catalogRequest;
 
 function renderCatalogStatus() {
-  const updated = state.catalogUpdated ? new Date(state.catalogUpdated * 1000) : null;
+  const monitor = modelType === "monitor";
+  const timestamp = monitor ? state.healthUpdated : state.catalogUpdated;
+  const updated = timestamp ? new Date(timestamp * 1000) : null;
   const time = $("#catalogTime");
   const stamp = updated?.toLocaleTimeString("ru-RU") || "";
   time.textContent = catalogLoading ? "Проверка…" : stamp;
-  time.title = updated ? "Последняя успешная проверка · " + updated.toLocaleString("ru-RU") : "";
+  time.title = updated ? (monitor ? "Данные мониторинга · " : "Каталог обновлён · ") + updated.toLocaleString("ru-RU") : "";
   time.setAttribute("aria-label", catalogLoading ? "Проверяем статусы" : time.title);
   $("#refreshModels").setAttribute("aria-disabled", String(catalogLoading));
-  $("#catalogWarning").hidden = !state.catalogStale;
-  $("#catalogWarning").textContent = "Не удалось проверить статусы и цены. Расход указан приблизительно." +
-    (updated ? " Последние данные от " + updated.toLocaleString("ru-RU") + "." : "");
-  $("#modelStatusFilter").disabled = state.catalogStale;
+  const warnings = [];
+  if (state.catalogStale) warnings.push("Каталог не обновлён. Цены приблизительные.");
+  if (state.catalogOffline) warnings.push("Не удалось проверить статусы.");
+  else if (state.legacyCatalog) warnings.push("Для мониторинга требуется перезапуск сервера чата.");
+  else if (state.healthUnavailable) warnings.push("Мониторинг Routmy недоступен. Показаны известные статусы маршрутов.");
+  $("#catalogWarning").hidden = !warnings.length;
+  $("#catalogWarning").textContent = warnings.join(" ");
+  $("#modelStatusFilter").disabled = state.catalogStale && (!state.healthUpdated || state.catalogOffline);
 }
 
 function refreshVisibleModels() {
@@ -2400,7 +2465,7 @@ async function loadModels(poll=false) {
   clearTimeout(catalogTimer);
   catalogRequest?.abort();
   const request = catalogRequest = new AbortController();
-  const timeout = setTimeout(() => request.abort(), 25000);
+  const timeout = setTimeout(() => request.abort(), 30000);
   let delay = 60;
   catalogLoading = true;
   catalogError = "";
@@ -2417,10 +2482,21 @@ async function loadModels(poll=false) {
     state.catalogUpdated = catalog.updated;
     if (lastCatalogNotice && $("#status").textContent === lastCatalogNotice) notice("");
     lastCatalogNotice = "";
-    if (state.catalogStale === catalog.stale && JSON.stringify(state.models) === JSON.stringify(catalog.models)) return;
+    const other = catalog.other || [];
+    const changed = state.catalogOffline || state.catalogStale !== catalog.stale ||
+      state.healthUpdated !== catalog.health_updated || JSON.stringify(state.models) !== JSON.stringify(catalog.models) ||
+      JSON.stringify(state.otherModels) !== JSON.stringify(other);
+    state.catalogOffline = false;
+    state.legacyCatalog = !("health_updated" in catalog);
+    state.healthUpdated = catalog.health_updated;
+    state.healthUnavailable = catalog.health_unavailable;
+    state.approximate = catalog.approximate;
+    if (!changed) return;
     const firstLoad = !state.models.length;
     state.models = catalog.models;
+    state.otherModels = other;
     state.catalogStale = catalog.stale;
+    renderCatalogStatus();
     updateCatalogOptions();
     if (firstLoad) normalizeModel();
     renderHeader();
@@ -2429,7 +2505,9 @@ async function loadModels(poll=false) {
     if (request !== catalogRequest) return;
     catalogError = error.message;
     if (state.models.length) {
+      state.catalogOffline = true;
       state.catalogStale = true;
+      renderCatalogStatus();
       renderHeader();
       refreshVisibleModels();
       return;
