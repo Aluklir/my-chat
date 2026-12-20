@@ -14,8 +14,8 @@
     {
       id: "obsidian",
       name: "Обсидиан",
-      description: "Матовый графит и холодное серебро.",
-      colors: ["#101216", "#1c2028", "#303e55", "#b7c9ee"]
+      description: "Матовый графит и мягкий голубой.",
+      colors: ["#15171d", "#101217", "#283244", "#a3c4ff"]
     },
     {
       id: "aurora",
@@ -72,15 +72,8 @@
       <div class="row">
         <h3 id="appearanceTitle">Оформление</h3>
         <div class="spacer"></div>
-        <button type="button" data-close="appearanceModal">
-          Закрыть
-        </button>
+        <button type="button" class="icon-button" data-close="appearanceModal" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
       </div>
-
-      <p class="appearance-description">
-        Изменения видны сразу. Текст, файлы и настройки моделей
-        остаются без изменений.
-      </p>
 
       <div class="theme-grid" id="appearanceThemes"></div>
 
@@ -89,7 +82,7 @@
           <span>
             Живое оформление
             <small>
-              Плавный фон, появление сообщений и переходы.
+              Плавное появление сообщений и переходы.
             </small>
           </span>
           <input id="appearanceMotion" type="checkbox">
@@ -99,7 +92,7 @@
           <span>
             Матовое стекло
             <small>
-              Лёгкая прозрачность панели ввода и верхней панели.
+              Полупрозрачное поле ввода и размытие фона за окнами.
             </small>
           </span>
           <input id="appearanceGlass" type="checkbox">

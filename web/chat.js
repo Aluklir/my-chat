@@ -61,6 +61,7 @@ const codeStore = new Map();
 const codePreferences = new Map();
 
 const log = $("#log");
+const workspace = $("#workspace");
 const effortLabels = new Map(Array.from($("#reasoningEffort").options, option => [option.value, option.text]));
 const messagesElement = $("#messages");
 const input = $("#input");
@@ -87,9 +88,27 @@ function setDrawer(open, restoreFocus=false) {
   sidebar.inert = mobileLayout.matches && !open;
   $("main").inert = open;
   $("#drawerShade").hidden = !open;
-  $("#menuButton").setAttribute("aria-expanded", String(open));
+  $("#menuButton").setAttribute("aria-expanded", String(mobileLayout.matches ? open : !sidebar.hidden));
   if (open) $("#closeSidebar").focus();
   else if (restoreFocus && mobileLayout.matches) $("#menuButton").focus();
+}
+
+let historyCollapsed = false;
+try { historyCollapsed = localStorage.getItem("chat-history-collapsed") === "true"; } catch (_) {}
+
+function syncSidebar() {
+  const collapsed = !mobileLayout.matches && historyCollapsed;
+  $("#sidebar").hidden = collapsed;
+  $("#menuButton").hidden = $("#newShortcut").hidden = !mobileLayout.matches && !collapsed;
+  setDrawer(false);
+}
+
+function toggleHistory(show) {
+  if (mobileLayout.matches) return setDrawer(show, true);
+  historyCollapsed = !show;
+  try { localStorage.setItem("chat-history-collapsed", String(historyCollapsed)); } catch (_) {}
+  syncSidebar();
+  $(show ? "#closeSidebar" : "#menuButton").focus();
 }
 
 function notice(text) {
@@ -98,6 +117,18 @@ function notice(text) {
 
 function currentModel() {
   return state.models.find(item => item.id === state.current?.model);
+}
+
+// Идентификаторы для запросов и поиска остаются без изменений.
+function modelTitle(id) {
+  const [name, ...routes] = id.split("/").pop().split("@");
+  const brands = {gpt:"GPT", claude:"Claude", deepseek:"DeepSeek", gemini:"Gemini", glm:"GLM", qwen:"Qwen",
+    grok:"Grok", mistral:"Mistral", kimi:"Kimi", seedream:"Seedream", minimax:"MiniMax", gemma:"Gemma"};
+  const parts = name.split("-");
+  if (!Object.hasOwn(brands, parts[0])) return id.split("/").pop();
+  parts[0] = brands[parts[0]];
+  const title = parts.map(word => word.replace(/^[a-z](?![0-9])/, c => c.toUpperCase())).join(" ");
+  return [title, ...routes].join("@");
 }
 
 function reasoningFor(model) {
@@ -240,6 +271,7 @@ function newChat() {
   if (busy || fileBusy) return;
   openSequence++;
   state.current = makeChat();
+  $("#chatSearch").value = "";
   normalizeModel();
   pending = [];
   input.value = "";
@@ -253,12 +285,13 @@ function newChat() {
   if (!mobileLayout.matches) input.focus();
 }
 
-async function openChat(id) {
+async function openChat(id, initial=false) {
   if (busy || fileBusy) return;
   const sequence = ++openSequence;
   try {
     const chat = await api("/api/chats/" + id);
     if (sequence !== openSequence || busy || fileBusy) return;
+    if (initial && (input.value || pending.length || state.current.messages.length || !$("#modelsModal").hidden)) return;
     if (!Array.isArray(chat.messages)) throw new Error("Повреждён список сообщений");
 
     chat.messages = chat.messages.filter(
@@ -504,7 +537,7 @@ function messageHTML(message, index) {
     return html;
   }
 
-  let html = '<div class="meta author">'+esc(message.model?.split("/").pop() || "Ассистент")+
+  let html = '<div class="meta author"><svg class="orbit-mark" aria-hidden="true"><use href="#orbit"/></svg>'+esc(modelTitle(message.model || "Ассистент"))+
     '</div><div class="body">'+
     markdown(message.content || "", state.current.id+":"+index)+"</div>";
 
@@ -520,9 +553,10 @@ function messageHTML(message, index) {
     const url = safeURL(image);
     if (!url) return;
     html += '<div class="image-card">'+
+      '<button class="preview-button" aria-label="Открыть изображение" aria-haspopup="dialog">'+
       '<img src="'+esc(url)+'" alt="'+esc(description || "Сгенерированное изображение")+'" '+
       'referrerpolicy="no-referrer" loading="lazy" '+
-      'data-message="'+index+'" data-image="'+imageIndex+'">'+
+      'data-message="'+index+'" data-image="'+imageIndex+'"></button>'+
       '<div class="actions">'+
       '<button data-action="reference" data-i="'+index+'" data-image="'+imageIndex+
       '"'+(busy?" disabled":"")+'>В референсы</button>'+
@@ -566,7 +600,7 @@ function messageHTML(message, index) {
   let more = "";
   html += '<div class="actions reply-actions">';
   if (message.content) {
-    html += '<button data-action="copy" data-i="'+index+'">Копировать</button>';
+    html += '<button data-action="copy" data-i="'+index+'" aria-label="Копировать ответ" title="Копировать ответ"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg></button>';
   }
   if (message.diagnosticId) {
     more += '<button data-action="diagnostic" data-i="'+index+
@@ -589,7 +623,7 @@ function messageHTML(message, index) {
   }
   if (message.toolUsageNote && !busy) more += '<p class="reply-usage">Вызов поиска · '+esc(message.toolUsageNote)+'</p>';
   if (message.usageNote && !busy) more += '<p class="reply-usage">'+esc(message.usageNote)+'</p>';
-  if (more) html += '<details class="reply-more"><summary>Ещё</summary><div class="actions">'+more+'</div></details>';
+  if (more) html += '<details class="reply-more"><summary aria-label="Ещё" title="Ещё">•••</summary><div class="actions">'+more+'</div></details>';
   html += "</div>";
   return html;
 }
@@ -600,7 +634,13 @@ function render(scroll=true) {
   codeStore.clear();
   messagesElement.innerHTML = "";
 
+  const start = !state.current.messages.length;
+  if (start !== workspace.classList.contains("start")) {
+    workspace.classList.toggle("start", start);
+    resizeInput();
+  }
   if (!state.current.messages.length) {
+    workspace.scrollTop = 0;
     messagesElement.innerHTML = '<div class="empty">Чем могу помочь?</div>';
   }
 
@@ -612,7 +652,21 @@ function render(scroll=true) {
   });
 
   log.scrollTop = scroll ? log.scrollHeight : oldPosition;
+  updateScrollButton();
 }
+
+function updateScrollButton() {
+  $("#toBottom").hidden = workspace.classList.contains("start") ||
+    log.scrollHeight - log.clientHeight - log.scrollTop < 120;
+}
+log.addEventListener("scroll", updateScrollButton);
+const logResize = new ResizeObserver(updateScrollButton);
+logResize.observe(log);
+logResize.observe(messagesElement);
+$("#toBottom").onclick = () => {
+  log.scrollTop = log.scrollHeight;
+  if (!touchKeyboard.matches && !input.disabled) input.focus({preventScroll:true});
+};
 
 function schedulePaint() {
   if (paintTimer) return;
@@ -632,20 +686,35 @@ function renderSidebar() {
   const list = $("#chatList");
   list.innerHTML = "";
   const query = $("#chatSearch").value.trim().toLocaleLowerCase("ru");
+  $(".chat-search").hidden = !state.chats.length;
   for (const chat of state.chats) {
     if (query && !(chat.title || "Новый чат").toLocaleLowerCase("ru").includes(query)) continue;
     const row = document.createElement("div");
     row.className = "chat-row" + (chat.id===state.current?.id ? " active":"");
     row.dataset.id = chat.id;
     row.innerHTML =
-      '<button class="chat-title" data-side="open">'+esc(chat.title || "Новый чат")+
-      '</button><details class="chat-more"><summary aria-label="Действия с чатом">···</summary>'+
+      '<button class="chat-title" data-side="open" title="'+esc(chat.title || "Новый чат")+'"'+
+      (chat.id === state.current?.id ? ' aria-current="true"' : '')+'>'+esc(chat.title || "Новый чат")+
+      '</button><details class="chat-more"><summary aria-label="Действия с чатом" title="Действия с чатом">•••</summary>'+
       '<div><button data-side="rename">Переименовать</button>'+
       '<button data-side="delete">Удалить</button></div></details>';
     list.appendChild(row);
   }
-  if (query && !list.children.length) list.textContent = "Чаты не найдены";
+  if (!list.children.length) {
+    const empty = document.createElement("p");
+    empty.className = "history-empty";
+    empty.textContent = state.chats.length ? "Чаты не найдены" : "Здесь появятся ваши беседы";
+    list.appendChild(empty);
+  }
 }
+
+// Когда меню раскрывается у нижнего края, его действия должны быть видны сразу.
+document.addEventListener("toggle", event => {
+  const details = event.target;
+  if (details.open && details.matches(".chat-more, .reply-more")) {
+    details.lastElementChild.scrollIntoView({block:"nearest"});
+  }
+}, true);
 
 function imageHistoryMode() {
   return state.current?.imageContext || state.settings.imageContext;
@@ -654,13 +723,16 @@ function imageHistoryMode() {
 function renderHeader() {
   const model = currentModel();
   const image = Boolean(model?.img);
-  $("#modelName").textContent = model?.name || state.current?.model || "Выбрать модель";
-  $(".model-caption").textContent = image ? "Изображения" : "Модель чата";
+  const title = model ? modelTitle(model.name || model.id) : state.current?.model || "Выбрать модель";
+  $("#modelName").textContent = title;
+  $("#imageModelIcon").toggleAttribute("hidden", !image);
+  $("#modelButton").setAttribute("aria-label", (image ? "Изображения" : "Модель чата") + " · " + title);
   $("#modelButton").title = model?.id || "Выбрать модель";
-  $("#contextControl").hidden = !image;
+  $("#contextControl").toggleAttribute("hidden", !image);
   $("#textModes").hidden = image;
   $("#webMode").value = $("#webMode").dataset.mode = state.settings.webMode;
   $("#reasoningEffort").value = $("#reasoningEffort").dataset.mode = reasoningFor(model);
+  updateModeLabels();
   $("#reasoningEffort").disabled = busy || !model;
   $("#useImageHistory").checked = imageHistoryMode() === "history";
   input.placeholder = image ? "Опишите изображение…" : "Напишите сообщение…";
@@ -669,11 +741,20 @@ function renderHeader() {
   $("#sendButton").title = action;
 }
 
+function updateModeLabels() {
+  const web = $("#webMode"), effort = $("#reasoningEffort");
+  const search = web.selectedOptions[0].text, level = effort.selectedOptions[0].text;
+  $("#webLabel").textContent = web.value === "auto" ? "Поиск" : search;
+  $("#effortLabel").textContent = effort.value === "auto" ? "Рассуждение" : level;
+  web.title = "Поиск в сети · " + search + ". В режиме «Авто» модель может запросить поиск сама.";
+  effort.title = "Рассуждение · " + level + ". Высокие уровни могут увеличить расход токенов.";
+}
+
 function setBusy(value) {
   busy = value;
   $("#sendButton").hidden = value;
   $("#stopButton").hidden = !value;
-  $("#newButton").disabled = value;
+  $("#newButton").disabled = $("#newShortcut").disabled = value;
   $("#modelButton").disabled = value;
   $("#settingsButton").disabled = value;
   $("#useImageHistory").disabled = value;
@@ -690,17 +771,28 @@ function setBusy(value) {
 
 $("#modelButton").onclick = () => openModels();
 
-function openModels(mode="select", type="all") {
+let catalogLoading = false;
+let catalogError = "";
+let modelOpener = null;
+const expandedModels = new Set();
+const modelList = $("#modelList");
+const providerList = $("#providerList");
+const providerSelect = $("#modelProvider");
+const catalogFilters = $("#catalogFilters");
+const modelSearch = $("#modelSearch");
+
+function openModels(mode="select", opener=$("#modelButton")) {
   if (busy || fileBusy || !state.current) return;
   modelMode = mode;
   modelChat = state.current.id;
-  $("#modelsTitle").textContent = mode==="regen" ? "Повторить другой моделью":"Модели";
-  $("#modelSearch").value = "";
-  modelType = type;
-  if (type!=="all") $("#modelTierFilter").value = "all";
+  openSequence++;
+  modelOpener = opener;
+  $("#modelsTitle").textContent = mode==="regen" ? "Повторить другой моделью" : "Выбор модели";
+  setCatalogFilters(false);
   $("#modelsModal").hidden = false;
-  renderModelList();
-  (touchKeyboard.matches ? $("#modelsModal [data-close]") : $("#modelSearch")).focus();
+  resetCatalog();
+  $("#modelsModal .card").scrollTop = 0;
+  (touchKeyboard.matches ? $("#modelsModal [data-close]") : modelSearch).focus();
 }
 
 const modelCollator = new Intl.Collator("ru", {
@@ -729,13 +821,15 @@ const providerNames = {
 };
 
 function providerTitle(id) {
-  return providerNames[id] || id;
+  return Object.hasOwn(providerNames, id) ? providerNames[id] : id;
 }
+
+const quotaFormat = new Intl.NumberFormat("ru-RU", {maximumSignificantDigits: 12});
 
 function modelPrice(model) {
   if (model.id === "rplab/preset") return "По пресету";
-  if (!Number.isFinite(model.mult)) return "Цена неизвестна";
-  return (state.stalePrices ? "≈ " : "") + "×" + model.mult;
+  if (!Number.isFinite(model.mult)) return "Нет цены";
+  return (state.stalePrices ? "≈ " : "") + "×" + quotaFormat.format(model.mult);
 }
 
 function modelVersionParts(model) {
@@ -776,147 +870,335 @@ function compareModelVersions(a, b) {
     modelCollator.compare(a.id, b.id);
 }
 
+function resetModelFilters() {
+  $("#modelTierFilter").value = "all";
+  $("#modelSort").value = "version";
+  $("#modelVariants").value = "group";
+  $("#hideUnavailable").checked = false;
+}
+
+function setCatalogFilters(open) {
+  catalogFilters.setAttribute("aria-expanded", String(open));
+  $("#modelFilters").hidden = !open;
+}
+catalogFilters.onclick = () => setCatalogFilters($("#modelFilters").hidden);
+
+function resetCatalog() {
+  modelType = "all";
+  modelSearch.value = "";
+  providerSelect.value = "";
+  providerList.scrollTop = 0;
+  resetModelFilters();
+  expandedModels.clear();
+  renderModelList();
+}
+
+function modelTier(model) {
+  const tier = model.plan || model.tier;
+  return tier && tier !== "Unknown" ? tier : "";
+}
+
+function updateCatalogOptions() {
+  const tiers = [...new Set(state.models.map(modelTier).filter(Boolean))];
+  const select = $("#modelTierFilter");
+  const old = select.value;
+  select.replaceChildren(new Option("Все тарифы", "all"), ...tiers.map(tier => new Option(tier, tier)));
+  if (tiers.includes(old)) select.value = old;
+  select.disabled = !tiers.length;
+  $("#hideUnavailableLabel").hidden = !state.models.some(model => model.available === false);
+}
+
+// Один фильтр для боковой панели и компактного списка на телефоне.
+function renderProviders(models) {
+  const active = providerSelect.value;
+  const counts = new Map();
+  for (const model of models) counts.set(model.provider, (counts.get(model.provider) || 0) + 1);
+  const ids = [...new Set(state.models.map(model => model.provider))]
+    .sort((a,b) => modelCollator.compare(providerTitle(a), providerTitle(b)));
+  const options = [new Option("Все поставщики", "")];
+  const buttons = document.createDocumentFragment();
+  const focused = providerList.contains(document.activeElement);
+  const previous = focused || active ? providerList.scrollTop : 0;
+  for (const id of ["", ...ids]) {
+    const count = id ? counts.get(id) || 0 : models.length;
+    if (!count && id && id !== active) continue;
+    const title = id ? providerTitle(id) : "Все поставщики";
+    if (id) options.push(new Option(title, id));
+    const button = document.createElement("button");
+    button.value = id;
+    button.setAttribute("aria-pressed", String(id === active));
+    button.innerHTML = "<span>" + esc(title) + "</span><small>" + count + "</small>";
+    buttons.append(button);
+  }
+  providerSelect.replaceChildren(...options);
+  providerSelect.value = ids.includes(active) ? active : "";
+  providerList.replaceChildren(buttons);
+  providerList.scrollTop = previous;
+  if (focused) providerList.querySelector('[aria-pressed="true"]')?.focus();
+}
+
+function compareByCost(a,b,descending) {
+  const knownA = Number.isFinite(a.mult), knownB = Number.isFinite(b.mult);
+  if (knownA !== knownB) return knownA ? -1 : 1;
+  return knownA ? (descending ? b.mult - a.mult : a.mult - b.mult) : 0;
+}
+
+function matchingModels() {
+  const words = modelSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const tier = $("#modelTierFilter").value;
+  const variants = $("#modelVariants").value;
+  const sort = $("#modelSort").value;
+  const hideUnavailable = $("#hideUnavailable").checked;
+  const favorites = new Set(state.settings.favorites);
+  const matches = state.models.filter(model => {
+    if (modelType === "favorites" && !favorites.has(model.id)) return false;
+    if ((modelType === "chat" && model.img) || (modelType === "images" && !model.img)) return false;
+    if (tier !== "all" && modelTier(model) !== tier) return false;
+    if (variants === "base" && model.variant) return false;
+    if (hideUnavailable && model.available === false) return false;
+    const searchable = [model.id, modelTitle(model.name || model.id), providerTitle(model.provider),
+      modelTier(model), model.type, model.img ? "изображения" : "текст"].join(" ").toLowerCase();
+    return words.every(word => searchable.includes(word));
+  });
+  renderProviders(matches);
+  const result = providerSelect.value ? matches.filter(m => m.provider === providerSelect.value) : matches;
+  const grouped = variants === "group" && sort === "version" && modelType !== "favorites";
+  const pin = !words.length && sort === "version" && modelType !== "favorites";
+  const priority = model => {
+    if (pin && model.id === state.current?.model) return 0;
+    if (pin && favorites.has(model.id)) return 1;
+    return model.available === false ? 3 : 2;
+  };
+  result.sort((a,b) => {
+    if (sort === "costAsc" || sort === "costDesc") {
+      const diff = compareByCost(a, b, sort === "costDesc");
+      if (diff) return diff;
+    }
+    if (sort !== "version") return modelCollator.compare(a.name || a.id, b.name || b.id);
+    return priority(a) - priority(b) || modelCollator.compare(providerTitle(a.provider), providerTitle(b.provider)) ||
+      compareModelVersions(a,b);
+  });
+
+  // Вариант без основной записи, в том числе после фильтрации, всегда остаётся доступен.
+  const parents = new Map();
+  if (grouped) {
+    for (const model of result) {
+      if (!model.variant && model.available !== false) parents.set(model.id, model);
+    }
+  }
+  const children = new Map();
+  const rows = [];
+  for (const model of result) {
+    const parent = model.variant && parents.get(model.id.split("@")[0]);
+    if (parent && parent.img === model.img && model.id !== state.current?.model && !favorites.has(model.id)) {
+      if (!children.has(parent.id)) children.set(parent.id, []);
+      children.get(parent.id).push(model);
+    } else rows.push(model);
+  }
+  return {rows, children, count:result.length};
+}
+
+function updateStar(button, model) {
+  const saved = state.settings.favorites.includes(model.id);
+  button.title = saved ? "Убрать из избранного" : "Добавить в избранное";
+  button.setAttribute("aria-pressed", String(saved));
+  button.setAttribute("aria-label", button.title + " · " + model.id);
+}
+
+function createModelRow(model, child=false) {
+  const selected = model.id === state.current?.model;
+  const row = document.createElement("div");
+  row.className = "model-row" + (selected ? " selected" : "") + (child ? " variant-row" : "");
+  row.dataset.id = model.id;
+  const pick = document.createElement("button");
+  pick.className = "model-pick";
+  pick.title = model.id;
+  pick.setAttribute("aria-pressed", String(selected));
+  const type = model.img ? "Изображения" : "Текст";
+  const icon = selected ? "check" : model.img ? "picture" : "chat";
+  const title = modelTitle(model.name || model.id);
+  const description = [providerTitle(model.provider), modelTier(model)].filter(Boolean).join(" · ");
+  const price = modelPrice(model);
+  const warning = model.available === false ? "Недоступна для текущего ключа" : "";
+  pick.setAttribute("aria-label", [title, type, description, price, warning].filter(Boolean).join(", "));
+  pick.innerHTML =
+    '<svg class="icon kind-icon kind-' + icon + '" aria-hidden="true"><use href="#' + icon + '"/></svg>' +
+    '<span class="model-info"><strong>' + esc(title) + '</strong><small>' +
+    esc(selected && model.img ? type + " · " + description : description) + '</small>' +
+    (warning ? '<small class="unavailable">' + warning + '</small>' : '') + '</span>' +
+    '<span class="model-price" title="Множитель расхода квоты">' + esc(price) + '</span>';
+  const star = document.createElement("button");
+  star.className = "star icon-button";
+  star.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#favorite"/></svg>';
+  updateStar(star, model);
+  row.append(pick, star);
+  return row;
+}
+
+function createModelGroup(model, variants) {
+  const row = createModelRow(model);
+  if (!variants?.length) return row;
+  const group = document.createElement("div");
+  group.className = "model-group";
+  const toggle = document.createElement("button");
+  toggle.className = "variant-toggle";
+  toggle.title = "Варианты модели";
+  toggle.setAttribute("aria-label", "Варианты " + modelTitle(model.id) + " · " + variants.length);
+  toggle.setAttribute("aria-expanded", String(expandedModels.has(model.id)));
+  toggle.innerHTML = '<span class="variant-hint">Ещё </span><span class="variant-plus">+</span>' +
+    variants.length + '<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>';
+  row.insertBefore(toggle, row.lastElementChild);
+  const nested = document.createElement("div");
+  nested.hidden = !expandedModels.has(model.id);
+  for (const variant of variants) nested.append(createModelRow(variant, true));
+  toggle.onclick = () => {
+    nested.hidden = !nested.hidden;
+    toggle.setAttribute("aria-expanded", String(!nested.hidden));
+    if (nested.hidden) expandedModels.delete(model.id);
+    else {
+      expandedModels.add(model.id);
+      group.scrollIntoView({block:"nearest"});
+    }
+  };
+  group.append(row, nested);
+  return group;
+}
+
+function catalogMessage(title, text, action, callback) {
+  const box = document.createElement("div");
+  box.className = "catalog-empty";
+  box.innerHTML = "<strong>" + esc(title) + "</strong>" + (text ? "<p>" + esc(text) + "</p>" : "");
+  if (action) {
+    const button = document.createElement("button");
+    button.textContent = action;
+    button.onclick = callback;
+    box.append(button);
+  }
+  modelList.append(box);
+}
+
 function renderModelList() {
-  const query = $("#modelSearch").value.trim().toLowerCase();
-  const words = query.split(/\s+/).filter(Boolean);
   for (const button of document.querySelectorAll("[data-model-type]")) {
     button.setAttribute("aria-pressed", String(button.dataset.modelType === modelType));
   }
-  const tier = $("#modelTierFilter").value;
   const sort = $("#modelSort").value;
-  const variants = $("#modelVariants").checked;
-  const favorites = new Set(state.settings.favorites);
-  const list = $("#modelList");
-
-  const filtered = state.models.filter(model => {
-    if (modelType==="chat" && model.img) return false;
-    if (modelType==="images" && !model.img) return false;
-    if (tier!=="all" && model.tier!==tier) return false;
-    if (!variants && model.variant) return false;
-
-    const searchable = [
-      model.id,
-      providerTitle(model.provider),
-      model.tier,
-      model.type
-    ].join(" ").toLowerCase();
-
-    return words.every(word => searchable.includes(word));
-  });
-
-  const compare = (a,b) => {
-    if (sort==="costAsc" || sort==="costDesc") {
-      if ((a.mult == null) !== (b.mult == null)) return a.mult == null ? 1 : -1;
-      const difference = a.mult - b.mult;
-      if (difference) return sort==="costAsc" ? difference : -difference;
-    }
-    if (sort==="name") return modelCollator.compare(a.id,b.id);
-    return compareModelVersions(a,b);
-  };
-
-  const groups = [];
-  const favoriteModels = filtered.filter(model=>favorites.has(model.id));
-
-  if (favoriteModels.length) {
-    groups.push(["Избранное",favoriteModels.sort(compare)]);
+  const filters = [$("#modelTierFilter").value !== "all", sort !== "version",
+    $("#modelVariants").value !== "group", $("#hideUnavailable").checked].filter(Boolean).length;
+  $("#filterCount").hidden = !filters;
+  $("#filterCount").textContent = filters;
+  catalogFilters.setAttribute("aria-label", "Фильтры и сортировка" + (filters ? " · Активно " + filters : ""));
+  $("#resetFilters").disabled = !filters;
+  $("#quotaSort span").textContent = sort === "costAsc" ? "↑" : sort === "costDesc" ? "↓" : "↕";
+  const nextSort = sort === "costAsc" ? "Сначала дороже" : sort === "costDesc" ? "По версиям" : "Сначала дешевле";
+  $("#quotaSort").title = "Расход квоты · " + nextSort;
+  $("#quotaSort").setAttribute("aria-label", $("#quotaSort").title);
+  $("#quotaSort").setAttribute("aria-pressed", String(sort === "costAsc" || sort === "costDesc"));
+  $("#modelPriceNote").hidden = !state.stalePrices;
+  const {rows, children, count} = matchingModels();
+  modelList.replaceChildren();
+  modelList.scrollTop = 0;
+  $("#modelCount").textContent = "Моделей · " + count;
+  if (!state.models.length) {
+    $("#modelCount").textContent = catalogLoading ? "Загрузка…" : "Нет моделей";
+    if (catalogLoading) return catalogMessage("Загружаем модели…");
+    return catalogMessage("Каталог недоступен", catalogError || "Сервер не вернул список моделей.",
+      "Повторить", () => {
+        (touchKeyboard.matches ? $("#modelsModal [data-close]") : modelSearch).focus();
+        loadModels().catch(showCatalogError);
+      });
   }
-
-  for (const image of [false,true]) {
-    const models = filtered.filter(
-      model=>model.img===image && !favorites.has(model.id)
-    );
-    const providers = [...new Set(models.map(model=>model.provider))].sort(
-      (a,b)=>modelCollator.compare(providerTitle(a),providerTitle(b))
-    );
-
-    for (const provider of providers) {
-      groups.push([
-        (image ? "Изображения" : "Текст") + " · " + providerTitle(provider),
-        models.filter(model=>model.provider===provider).sort(compare)
-      ]);
-    }
+  if (!count) {
+    const noFavorites = modelType === "favorites" && !state.settings.favorites.length;
+    return catalogMessage(noFavorites ? "Избранное пока пусто" : "Модели не найдены",
+      noFavorites ? "Нажмите звезду рядом с нужной моделью." : "Измените запрос или уберите фильтры.",
+      noFavorites ? "Все модели" : "Сбросить поиск и фильтры", () => {
+        resetCatalog();
+        (touchKeyboard.matches ? $('[data-model-type="all"]') : modelSearch).focus();
+      });
   }
-
-  list.innerHTML = "";
-  $("#modelCount").textContent =
-    "Моделей: " + filtered.length + (state.stalePrices ? " · Цены не удалось проверить" : "");
-
-  for (const [title,models] of groups) {
-    const heading = document.createElement("div");
-    heading.className = "section";
-    heading.textContent = title + " · " + models.length;
-    list.appendChild(heading);
-
-    for (const model of models) {
-      const row = document.createElement("div");
-      row.className = "model-row" +
-        (model.id===state.current?.model ? " selected" : "");
-
-      const pick = document.createElement("button");
-      pick.className = "model-pick";
-
-      const tierName = model.plan || model.tier;
-      const description = [
-        modelPrice(model),
-        tierName && tierName !== "Unknown" ? tierName : "",
-        model.available === false ? "недоступна для текущего ключа" : "",
-      ].filter(Boolean).join(" · ");
-
-      pick.innerHTML =
-        "<span>" + esc(model.name || model.id) + "</span>" +
-        "<small>" + esc(description) + "</small>";
-      pick.title = model.id;
-
-      pick.onclick = async () => {
-        if (busy || fileBusy || state.current.id!==modelChat) return;
-
-        state.current.model = state.settings.model = model.id;
-        saveSettings();
-        renderHeader();
-        closeModal("modelsModal");
-
-        if (modelMode==="regen") {
-          send("regen");
-        } else {
-          render(false);
-          try {
-            await saveChat();
-          } catch(error) {
-            notice(error.message);
-          }
-        }
-      };
-
-      const star = document.createElement("button");
-      star.className = "star";
-      star.textContent = favorites.has(model.id) ? "★" : "☆";
-      star.title = "Избранное";
-      star.setAttribute(
-        "aria-label",
-        (favorites.has(model.id) ? "Убрать из избранного: " :
-          "В избранное: ") + model.id
-      );
-      star.setAttribute("aria-pressed",String(favorites.has(model.id)));
-
-      star.onclick = () => {
-        const existing = state.settings.favorites;
-        state.settings.favorites = existing.includes(model.id)
-          ? existing.filter(id=>id!==model.id)
-          : [...existing,model.id];
-
-        saveSettings();
-        renderModelList();
-      };
-
-      row.append(pick,star);
-      list.appendChild(row);
-    }
-  }
-
-  if (!filtered.length) {
-    list.textContent = "Модели не найдены. Проверьте поиск и фильтры.";
-  }
+  const fragment = document.createDocumentFragment();
+  for (const model of rows) fragment.append(createModelGroup(model, children.get(model.id)));
+  modelList.append(fragment);
 }
+
+async function selectModel(model) {
+  if (busy || fileBusy || state.current?.id !== modelChat) return;
+  const changed = model.id !== state.current.model;
+  state.current.model = state.settings.model = model.id;
+  saveSettings();
+  renderHeader();
+  closeModal("modelsModal");
+  if (modelMode === "regen") return send("regen");
+  if (!touchKeyboard.matches) input.focus({preventScroll:true});
+  if (!changed) return;
+  render(false);
+  try { await saveChat(); } catch(error) { notice(error.message); }
+}
+
+modelList.addEventListener("click", event => {
+  const button = event.target.closest(".model-pick, .star");
+  if (!button) return;
+  const id = button.closest(".model-row").dataset.id;
+  const model = state.models.find(item => item.id === id);
+  if (!model) return;
+  if (button.classList.contains("model-pick")) return selectModel(model);
+  const favorites = state.settings.favorites;
+  const remove = favorites.includes(id);
+  state.settings.favorites = remove ? favorites.filter(item => item !== id) : [...favorites, id];
+  saveSettings();
+  // При добавлении не перемещаем строку под указателем.
+  if (modelType !== "favorites") return updateStar(button, model);
+  const stars = [...modelList.querySelectorAll(".star")];
+  const index = stars.indexOf(button);
+  const scroll = modelList.scrollTop;
+  renderModelList();
+  modelList.scrollTop = scroll;
+  const remaining = modelList.querySelectorAll(".star");
+  (remaining[Math.min(index, remaining.length - 1)] || $('[data-model-type="favorites"]')).focus();
+});
+
+providerList.onclick = event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  providerSelect.value = button.value;
+  renderModelList();
+};
+
+modelSearch.oninput = renderModelList;
+for (const id of ["modelTierFilter", "modelSort", "modelVariants", "hideUnavailable", "modelProvider"]) {
+  $("#" + id).onchange = renderModelList;
+}
+$("#resetFilters").onclick = () => {
+  resetModelFilters();
+  renderModelList();
+  setCatalogFilters(false);
+  catalogFilters.focus();
+};
+$("#quotaSort").onclick = () => {
+  const select = $("#modelSort");
+  select.value = {costAsc:"costDesc", costDesc:"version"}[select.value] || "costAsc";
+  renderModelList();
+};
+
+$("#modelsModal").addEventListener("keydown", event => {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === "Escape" && !$("#modelFilters").hidden) {
+    event.preventDefault();
+    event.stopPropagation();
+    setCatalogFilters(false);
+    catalogFilters.focus();
+    return;
+  }
+  const target = event.target;
+  if (target !== modelSearch && !target.matches(".model-pick")) return;
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const picks = [...modelList.querySelectorAll(".model-pick")].filter(item => !item.closest("[hidden]"));
+  if (!picks.length) return;
+  event.preventDefault();
+  const direction = event.key === "ArrowDown" ? 1 : -1;
+  const index = target === modelSearch && direction < 0 ? picks.length - 1 : picks.indexOf(target) + direction;
+  (picks[index] || modelSearch).focus();
+});
 
 
 /* Настройки */
@@ -1024,7 +1306,6 @@ async function addFiles(files) {
 
   fileBusy = true;
   $("#attachButton").disabled = true;
-  $("#sendButton").disabled = true;
   renderPending();
 
   const errors = [];
@@ -1119,7 +1400,6 @@ async function addFiles(files) {
   } finally {
     fileBusy = false;
     $("#attachButton").disabled = busy;
-    $("#sendButton").disabled = busy;
     renderPending();
   }
 
@@ -1155,6 +1435,7 @@ function addReference(url) {
 function renderPending() {
   const container = $("#pending");
   container.innerHTML = "";
+  updateSendButton();
 
   pending.forEach((attachment, index) => {
     const chip = document.createElement("span");
@@ -1482,6 +1763,10 @@ async function send(mode="new") {
 
     if (state.current===chat) render(log.scrollHeight-log.scrollTop-log.clientHeight < 120);
     if (finalNotice) notice(finalNotice);
+    if (!touchKeyboard.matches && document.activeElement === document.body &&
+        !document.querySelector(".modal:not([hidden]), #sidebar.open")) {
+      input.focus({preventScroll:true});
+    }
 
     if (!beforeSaveFailed) {
       try {
@@ -1567,6 +1852,7 @@ async function downloadImage(url) {
 
 async function showDiagnostic(id) {
   $("#diagnosticModal").hidden = false;
+  $("#diagnosticModal [data-close]").focus();
   $("#diagnosticText").textContent = "Загрузка…";
   try {
     const data = await api("/api/diagnostics/"+id);
@@ -1578,14 +1864,28 @@ async function showDiagnostic(id) {
 
 function resizeInput() {
   input.style.height = "auto";
-  input.style.height = Math.min(input.scrollHeight,230)+"px";
+  if (input.value) input.style.height = input.scrollHeight + "px";
+  updateSendButton();
 }
+
+function updateSendButton() {
+  $("#sendButton").disabled = busy || fileBusy || (!pending.length && !input.value.trim());
+}
+
+new ResizeObserver(resizeInput).observe(workspace);
 
 function closeModal(id) {
   $("#"+id).hidden = true;
   if (id==="settingsModal") renderHeader();
-  if (id==="modelsModal") $("#modelButton").focus();
+  if (id==="modelsModal") {
+    (modelOpener?.isConnected ? modelOpener : $("#modelButton")).focus({preventScroll:true});
+    modelOpener = null;
+  }
   else if (["settingsModal","appearanceModal","studioModal"].includes(id)) $("#settingsButton").focus();
+  else if (id==="previewModal" || id==="diagnosticModal") {
+    if (replyOrigin?.isConnected) replyOrigin.focus({preventScroll:true});
+    replyOrigin = null;
+  }
 }
 
 const extensions = {
@@ -1600,9 +1900,10 @@ const extensions = {
 
 /* События */
 
-$("#newButton").onclick = newChat;
+$("#newButton").onclick = $("#newShortcut").onclick = newChat;
 $("#webMode").onchange = event => {
   state.settings.webMode = event.target.dataset.mode = event.target.value;
+  updateModeLabels();
   saveSettings();
 };
 
@@ -1610,6 +1911,7 @@ $("#reasoningEffort").onchange = event => {
   const model = currentModel();
   if (!model || model.img) return;
   const value = event.target.dataset.mode = event.target.value;
+  updateModeLabels();
   if (value === "auto") delete state.settings.reasoningByModel[model.id];
   else state.settings.reasoningByModel[model.id] = value;
   saveSettings();
@@ -1617,6 +1919,7 @@ $("#reasoningEffort").onchange = event => {
 $("#chatSearch").oninput = renderSidebar;
 for (const button of document.querySelectorAll("[data-model-type]")) {
   button.onclick = () => {
+    if (modelType === "favorites" || button.dataset.modelType === "favorites") providerSelect.value = "";
     modelType = button.dataset.modelType;
     renderModelList();
   };
@@ -1627,17 +1930,11 @@ $("#useImageHistory").onchange = async event => {
   renderHeader();
   try { await saveChat(); } catch(error) { notice(error.message); }
 };
-$("#menuButton").onclick = () => setDrawer(true);
-$("#closeSidebar").onclick = $("#drawerShade").onclick = () => setDrawer(false, true);
-mobileLayout.addEventListener("change", () => setDrawer(false));
-setDrawer(false);
+$("#menuButton").onclick = () => toggleHistory(true);
+$("#closeSidebar").onclick = $("#drawerShade").onclick = () => toggleHistory(false);
+mobileLayout.addEventListener("change", syncSidebar);
+syncSidebar();
 
-$("#modelSearch").oninput = renderModelList;
-for (const id of [
-  "modelTierFilter","modelSort","modelVariants"
-]) {
-  $("#" + id).onchange = renderModelList;
-}
 $("#sendButton").onclick = () => send();
 $("#stopButton").onclick = () => {
   controller?.abort();
@@ -1684,7 +1981,12 @@ document.addEventListener("click",event => {
 document.addEventListener("keydown",event => {
   const modal = document.querySelector(".modal:not([hidden])");
   const drawer = $("#sidebar.open");
+  const menu = document.querySelector(".chat-more[open], .reply-more[open]");
   if (event.key==="Escape" && modal) closeModal(modal.id);
+  else if (event.key==="Escape" && menu) {
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  }
   else if (event.key==="Escape" && drawer) setDrawer(false, true);
   if (event.key==="Tab" && (modal || drawer) && !event.defaultPrevented) {
     const controls = [...(modal || drawer).querySelectorAll("button, input, select, textarea, summary")]
@@ -1730,16 +2032,19 @@ $("#chatList").onclick = async event => {
   }
 };
 
+let replyOrigin = null;
 messagesElement.onclick = async event => {
   try {
-    const image = event.target.closest(".image-card img");
+    const image = event.target.closest(".preview-button")?.querySelector("img");
     if (image) {
+      replyOrigin = image.parentElement;
       const message = state.current.messages[+image.dataset.message];
       previewURL = safeURL(message.images[+image.dataset.image]);
       $("#previewImage").src = previewURL;
       $("#previewImage").referrerPolicy = "no-referrer";
       $("#referencePreview").disabled = busy;
       $("#previewModal").hidden = false;
+      $("#previewModal [data-close]").focus();
       return;
     }
 
@@ -1792,12 +2097,24 @@ messagesElement.onclick = async event => {
       return;
     }
 
-    if (action==="copy") await copyText(message.content || "");
-    if (action==="diagnostic") await showDiagnostic(message.diagnosticId);
+    if (action==="copy") {
+      await copyText(message.content || "");
+      const icon = button.querySelector("use");
+      icon.setAttribute("href", "#check");
+      button.setAttribute("aria-label", "Скопировано");
+      setTimeout(() => {
+        icon.setAttribute("href", "#copy");
+        button.setAttribute("aria-label", "Копировать ответ");
+      }, 1500);
+    }
+    if (action==="diagnostic") {
+      replyOrigin = button.closest("details").querySelector("summary");
+      await showDiagnostic(message.diagnosticId);
+    }
     if (action==="reference") addReference(message.images[+button.dataset.image]);
     if (action==="download-image") await downloadImage(message.images[+button.dataset.image]);
     if (action==="regen") send("regen");
-    if (action==="other") openModels("regen");
+    if (action==="other") openModels("regen", button.closest("details").querySelector("summary"));
     if (action==="continue") send("continue");
 
   } catch(error) {
@@ -1834,22 +2151,26 @@ async function refreshKeyStatus() {
 }
 $("#saveApiKey").onclick = async () => {
   const key = $("#apiKeyInput").value;
-  if (!key.trim()) return notice("Сначала введите API-ключ.");
+  if (!key.trim()) {
+    $("#apiKeyInput").focus();
+    $("#keyFeedback").textContent = "Сначала введите API-ключ.";
+    return;
+  }
   try {
     await api("/api/key", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key})});
     $("#apiKeyInput").value = "";
-    notice("Ключ сохранён.");
+    $("#keyFeedback").textContent = "Ключ сохранён.";
     await refreshKeyStatus();
     await loadModels();
-  } catch (error) { notice(error.message); }
+  } catch (error) { $("#keyFeedback").textContent = error.message; }
 };
 $("#deleteApiKey").onclick = async () => {
   try {
     await api("/api/key", {method:"DELETE"});
-    notice("Сохранённый ключ удалён.");
+    $("#keyFeedback").textContent = "Сохранённый ключ удалён.";
     await refreshKeyStatus();
     await loadModels();
-  } catch (error) { notice(error.message); }
+  } catch (error) { $("#keyFeedback").textContent = error.message; }
 };
 $("#settingsButton").onclick = () => {
   fillSettings();
@@ -1860,11 +2181,17 @@ $("#settingsButton").onclick = () => {
 function showSettingsSection(section) {
   const home = section === "home";
   document.querySelector(".settings-hub").hidden = !home;
-  $("#hubSectionBar").hidden = home;
+  $("#hubHome").hidden = home;
+  $("#settingsTitle").textContent = home ? "Настройки" : $('[data-hub="'+section+'"] strong').textContent;
   $("#hubChatPanel").hidden = section !== "chat";
   $("#hubKeyPanel").hidden = section !== "key";
   $("#updateStatus").hidden = !home || !$("#updateStatus").textContent;
-  if (section === "key") refreshKeyStatus().catch(error => $("#keyVaultStatus").textContent = error.message);
+  $("#settingsModal .card").scrollTop = 0;
+  if (!home) $("#hubHome").focus();
+  if (section === "key") {
+    $("#keyFeedback").textContent = "";
+    refreshKeyStatus().catch(error => $("#keyVaultStatus").textContent = error.message);
+  }
 }
 $("#updateApp").onclick = async () => {
   const button = $("#updateApp");
@@ -1925,14 +2252,14 @@ document.querySelectorAll("[data-hub]").forEach(tile => tile.onclick = () => {
     showSettingsSection(section);
     return;
   }
-  if (section === "models") { closeModal("settingsModal"); openModels(); }
+  if (section === "models") { closeModal("settingsModal"); openModels("select", $("#settingsButton")); }
   if (section === "appearance") { closeModal("settingsModal"); document.querySelector("#appearanceButton")?.click(); }
   if (section === "studio") { closeModal("settingsModal"); document.querySelector("#studioButton")?.click(); }
 });
 $("#hubHome").onclick = () => {
-  document.querySelectorAll(".modal").forEach(modal => modal.hidden = true);
-  $("#settingsModal").hidden = false;
+  const section = $("[data-hub-panel]:not([hidden])").dataset.hubPanel;
   showSettingsSection("home");
+  $('[data-hub="'+section+'"]').focus();
 };
 $("#personaSelect").onchange = event => {
   state.settings.persona = event.target.value;
@@ -1997,17 +2324,40 @@ window.addEventListener("beforeunload",event => {
 
 /* Запуск */
 
+let lastCatalogNotice = "";
+function showCatalogError(error) {
+  lastCatalogNotice = "Не удалось загрузить модели: " + error.message;
+  notice(lastCatalogNotice);
+}
+
 async function loadModels() {
-  const catalog = await api("/api/models?visit=1", {cache:"no-store"});
-  state.models = catalog.models;
-  state.stalePrices = catalog.stale;
-  normalizeModel();
-  renderHeader();
+  catalogLoading = true;
+  catalogError = "";
   if (!$("#modelsModal").hidden) renderModelList();
+  try {
+    const catalog = await api("/api/models?visit=1", {cache:"no-store"});
+    if (!Array.isArray(catalog.models) || !catalog.models.length) {
+      throw new Error("Сервер не вернул список моделей.");
+    }
+    state.models = catalog.models;
+    state.stalePrices = catalog.stale;
+    if (lastCatalogNotice && $("#status").textContent === lastCatalogNotice) notice("");
+    lastCatalogNotice = "";
+    updateCatalogOptions();
+    normalizeModel();
+    renderHeader();
+  } catch (error) {
+    catalogError = error.message;
+    if (state.models.length) state.stalePrices = true;
+    throw error;
+  } finally {
+    catalogLoading = false;
+    if (!$("#modelsModal").hidden) renderModelList();
+  }
 }
 
 window.addEventListener("pageshow", event => {
-  if (event.persisted) loadModels().catch(error => notice(error.message));
+  if (event.persisted) loadModels().catch(showCatalogError);
 });
 
 (async () => {
@@ -2065,9 +2415,11 @@ window.addEventListener("pageshow", event => {
   try {
     await loadModels();
   } catch(error) {
-    notice("Не удалось загрузить модели: "+error.message);
+    showCatalogError(error);
   }
 
-  if (state.chats.length) await openChat(state.chats[0].id);
+  if (state.chats.length && !openSequence && !input.value && !pending.length) {
+    await openChat(state.chats[0].id, true);
+  }
   if (!mobileLayout.matches && !touchKeyboard.matches && !document.querySelector(".modal:not([hidden]), #sidebar.open")) input.focus();
 })();

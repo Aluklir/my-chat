@@ -21,6 +21,12 @@
     {label:"Объяснить тему", prompt:"Объясни понятным языком следующую тему: "},
     {label:"Просто поговорить", prompt:"Давай поговорим. "}
   ];
+  const IMAGE_QUICK = [
+    {label:"Иллюстрация", prompt:"Нарисуй иллюстрацию акварелью. В центре композиции — ", icon:"feather"},
+    {label:"Фотография", prompt:"Создай фотографию при естественном освещении. В кадре — ", icon:"picture"},
+    {label:"Логотип", prompt:"Создай простой и узнаваемый логотип для ", icon:"layers"},
+    {label:"Идея постера", prompt:"Создай выразительный постер на тему «", icon:"bulb"}
+  ];
 
   const clone = value => JSON.parse(JSON.stringify(value));
   const limit = (value, min, max, fallback) => {
@@ -152,7 +158,7 @@
       <div class="row">
         <h3 id="studioTitle">Студия оформления</h3>
         <div class="spacer"></div>
-        <button type="button" id="studioClose">Закрыть</button>
+        <button type="button" class="icon-button" id="studioClose" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
       </div>
 
       <div class="studio-tabs" role="tablist" aria-label="Разделы студии">
@@ -976,17 +982,26 @@
     }
 
     const title = document.createElement("h1");
-    title.textContent = settings.welcome.title || "С чего начнём?";
+    const imageMode = !$("contextControl").hidden;
+    const defaultTitle = "С чего начнём?";
+    title.textContent = imageMode && (!settings.welcome.title || settings.welcome.title === defaultTitle)
+      ? "Что нарисуем?" : settings.welcome.title || defaultTitle;
     const subtitle = document.createElement("p");
     subtitle.textContent = settings.welcome.subtitle;
-    const grid = document.createElement("div");
-    grid.className = "studio-quick-grid";
+    const grid = document.querySelector(".studio-quick-grid");
+    grid.replaceChildren();
+    const icons = ["code", "feather", "bulb", "chat"];
 
-    for (const item of settings.welcome.quick) {
-      if (!item.label.trim()) continue;
+    for (const [index, saved] of settings.welcome.quick.entries()) {
+      if (!saved.label.trim()) continue;
+      const original = DEFAULT_QUICK[index];
+      const custom = saved.label !== original.label || saved.prompt !== original.prompt;
+      const item = imageMode && !custom ? IMAGE_QUICK[index] : saved;
       const quick = document.createElement("button");
       quick.type = "button";
-      quick.textContent = item.label;
+      const icon = custom ? "write" : item.icon || icons[index];
+      quick.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#' + icon + '"/></svg>';
+      quick.append(item.label);
       quick.title = item.prompt;
       quick.onclick = () => {
         const input = document.getElementById("input");
@@ -1004,11 +1019,11 @@
 
     empty.appendChild(title);
     if (subtitle.textContent) empty.appendChild(subtitle);
-    if (grid.childElementCount) empty.appendChild(grid);
     updateClock();
   }
 
   new MutationObserver(() => renderWelcome()).observe(messages, {childList:true});
+  new MutationObserver(() => renderWelcome(true)).observe($("contextControl"), {attributeFilter:["hidden"]});
   setInterval(updateClock, 15000);
 
   /* Связывание настроек с интерфейсом. */

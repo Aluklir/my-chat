@@ -15,14 +15,46 @@
 
 </head>
 <body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+  <symbol id="orbit" viewBox="0 0 64 64">
+    <g fill="none" stroke="currentColor" stroke-width="2.6">
+      <ellipse cx="32" cy="32" rx="30" ry="13" transform="rotate(-36 32 32)"/>
+      <ellipse cx="32" cy="32" rx="30" ry="13" transform="rotate(36 32 32)" opacity=".8"/>
+      <ellipse cx="32" cy="32" rx="13" ry="30" opacity=".6"/>
+    </g>
+    <path fill="currentColor" d="M32 22Q33.5 30.5 42 32Q33.5 33.5 32 42Q30.5 33.5 22 32Q30.5 30.5 32 22"/>
+  </symbol>
+  <symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="write" viewBox="0 0 24 24"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6"/><path d="m10 11 8-8a2.1 2.1 0 0 1 3 3l-8 8-4 1Z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="m9.5 4 .8-2h3.4l.8 2 2 .9 2.1-.8 2.3 2.4-.8 2.1.9 1.9 2 .8v3.4l-2 .8-.9 1.9.8 2.1-2.3 2.4-2.1-.8-2 .9-.8 2h-3.4l-.8-2-2-.9-2.1.8-2.3-2.4.8-2.1-.9-1.9-2-.8v-3.4l2-.8.9-1.9-.8-2.1 2.3-2.4 2.1.8Z" transform="translate(1.2 .3) scale(.9)"/><circle cx="12" cy="12" r="3.5"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+  <symbol id="bulb" viewBox="0 0 24 24"><path d="M9 17c0-3-4-3.4-4-8a7 7 0 0 1 14 0c0 4.6-4 5-4 8ZM10 21h4"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="m20 11-8.6 8.6a5.6 5.6 0 1 1-8-8l9-9a3.8 3.8 0 0 1 5.4 5.4l-9 9a2 2 0 0 1-2.8-2.8l8.4-8.4"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="favorite" viewBox="0 0 24 24"><path d="m12 2.8 2.9 5.9 6.5 1-4.7 4.5 1.1 6.5-5.8-3-5.8 3 1.1-6.5-4.7-4.5 6.5-1Z"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="feather" viewBox="0 0 24 24"><path d="M4 20 16 8m-9 9v-6l7-7a4.25 4.25 0 0 1 6 6l-7 7H7m5-4h5"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M21 11.5a9 9 0 0 1-9 9 10 10 0 0 1-4.1-1L3 21l1.5-4.9A9 9 0 1 1 21 11.5Z"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="picture" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.7"/><path d="m5 20 10-10 6 6"/></symbol>
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><path d="M9 13a6.5 6.5 0 1 1 3 3l-2 2H7v3H3v-4Z"/><circle cx="16" cy="8" r="1"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></symbol>
+  <symbol id="contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6m6 0a8.3 8.3 0 1 0-2 7"/></symbol>
+</svg>
 <aside id="sidebar" aria-label="История чатов">
   <div class="side-heading">
-    <span class="orbit-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <svg class="orbit-mark" aria-hidden="true"><use href="#orbit"/></svg>
     <strong>Мой чат</strong>
-    <button id="closeSidebar" class="icon-button" aria-label="Закрыть историю"><span class="icon cross-icon" aria-hidden="true"></span></button>
+    <button id="closeSidebar" class="icon-button" aria-label="Скрыть историю" title="Скрыть историю"><svg class="icon" aria-hidden="true"><use href="#panel"/></svg></button>
   </div>
-  <button id="newButton" class="primary"><span class="icon plus-icon" aria-hidden="true"></span> Новый чат</button>
-  <label class="chat-search"><span class="icon search-icon" aria-hidden="true"></span><input type="search" id="chatSearch" placeholder="Найти чат" aria-label="Найти чат по названию"></label>
+  <button id="newButton"><svg class="icon" aria-hidden="true"><use href="#write"/></svg>Новый чат</button>
+  <label class="chat-search"><svg class="icon" aria-hidden="true"><use href="#search"/></svg><input type="search" id="chatSearch" placeholder="Найти чат" aria-label="Найти чат по названию"></label>
   <h2 class="side-label">История</h2>
   <div id="chatList"></div>
 </aside>
@@ -30,153 +62,178 @@
 
 <main>
   <header>
-    <button id="menuButton" class="icon-button" aria-label="История чатов" aria-controls="sidebar" aria-expanded="false"><span class="icon menu-icon" aria-hidden="true"></span></button>
-    <button id="modelButton" aria-haspopup="dialog" aria-controls="modelsModal"><span class="model-caption">Модель</span><strong id="modelName">Выбрать модель</strong></button>
+    <button id="menuButton" class="icon-button" aria-label="Показать историю" title="Показать историю" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#panel"/></svg></button>
+    <button id="modelButton" aria-haspopup="dialog" aria-controls="modelsModal"><svg class="icon" id="imageModelIcon" aria-hidden="true" hidden><use href="#picture"/></svg><strong id="modelName">Выбрать модель</strong></button>
     <div class="spacer"></div>
-    <button id="settingsButton" class="icon-button" title="Настройки" aria-label="Настройки" aria-haspopup="dialog" aria-controls="settingsModal"><span class="icon sliders-icon" aria-hidden="true"></span><span class="settings-label">Настройки</span></button>
+    <button id="newShortcut" class="icon-button" aria-label="Новый чат" title="Новый чат"><svg class="icon" aria-hidden="true"><use href="#write"/></svg></button>
+    <button id="settingsButton" class="icon-button" title="Настройки" aria-label="Настройки" aria-haspopup="dialog" aria-controls="settingsModal"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg><span class="settings-label">Настройки</span></button>
   </header>
 
-  <div id="log"><div id="messages"></div></div>
-
-  <footer>
-    <div class="composer">
-      <label id="contextControl" hidden><input id="useImageHistory" type="checkbox"> Учитывать переписку</label>
-      <div id="textModes">
-        <label>
-          <span>Поиск в сети</span>
-          <select id="webMode" title="В режиме «Авто» модель может запросить поиск. В режиме «Всегда» приложение ищет перед каждым ответом.">
-            <option value="auto">Авто</option>
-            <option value="always">Всегда</option>
-            <option value="off">Выкл.</option>
-          </select>
-        </label>
-        <label>
-          <span>Рассуждение</span>
-          <select id="reasoningEffort" title="В «Авто» действует настройка модели. Высокие уровни могут требовать больше токенов и времени. Поддержка зависит от модели.">
-            <option value="auto">Авто</option>
-            <option value="none">Выкл.</option>
-            <option value="minimal">Минимум</option>
-            <option value="low">Низкое</option>
-            <option value="medium">Среднее</option>
-            <option value="high">Высокое</option>
-            <option value="xhigh">Очень высокое</option>
-            <option value="max">Максимум</option>
-          </select>
-        </label>
-      </div>
-      <input id="fileInput" type="file" multiple hidden>
-      <div id="pending" class="pending"></div>
-      <div class="row compose-row">
-        <button id="attachButton" class="icon-button" aria-label="Прикрепить файл" title="Прикрепить файл"><span class="icon clip-icon" aria-hidden="true"></span></button>
+  <div id="workspace" class="start">
+    <div id="log"><div id="messages"></div></div>
+    <footer>
+      <button id="toBottom" class="icon-button" aria-label="К последнему сообщению" title="К последнему сообщению" hidden><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+      <div class="composer">
+        <input id="fileInput" type="file" multiple hidden>
+        <div id="pending" class="pending"></div>
         <textarea id="input" rows="1" aria-label="Сообщение" placeholder="Напишите сообщение…"></textarea>
-        <button id="sendButton" class="primary icon-button" aria-label="Отправить" title="Отправить"><span class="icon send-icon" aria-hidden="true"></span></button>
-        <button id="stopButton" class="icon-button" aria-label="Остановить ответ" title="Остановить ответ" hidden><span class="icon stop-icon" aria-hidden="true"></span></button>
+        <div class="compose-row">
+          <button id="attachButton" class="icon-button" aria-label="Прикрепить файл" title="Прикрепить файл"><svg class="icon" aria-hidden="true"><use href="#clip"/></svg></button>
+          <label id="contextControl" hidden><input id="useImageHistory" type="checkbox"> Учитывать переписку</label>
+          <div id="textModes">
+            <label>
+              <svg class="icon" aria-hidden="true"><use href="#globe"/></svg>
+              <span id="webLabel" aria-hidden="true">Поиск</span>
+              <select id="webMode" aria-label="Поиск в сети">
+                <option value="auto">Авто</option>
+                <option value="always">Всегда</option>
+                <option value="off">Выкл.</option>
+              </select>
+            </label>
+            <label>
+              <svg class="icon" aria-hidden="true"><use href="#bulb"/></svg>
+              <span id="effortLabel" aria-hidden="true">Рассуждение</span>
+              <select id="reasoningEffort" aria-label="Уровень рассуждения">
+                <option value="auto">Авто</option>
+                <option value="none">Выкл.</option>
+                <option value="minimal">Минимум</option>
+                <option value="low">Низкое</option>
+                <option value="medium">Среднее</option>
+                <option value="high">Высокое</option>
+                <option value="xhigh">Очень высокое</option>
+                <option value="max">Максимум</option>
+              </select>
+            </label>
+          </div>
+          <button id="sendButton" class="primary icon-button" aria-label="Отправить" title="Отправить" disabled><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+          <button id="stopButton" class="icon-button" aria-label="Остановить ответ" title="Остановить ответ" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+        </div>
       </div>
-    </div>
-    <div id="status" role="status"></div>
-  </footer>
+      <div id="status" role="status"></div>
+      <div class="studio-quick-grid"></div>
+    </footer>
+  </div>
 </main>
 
 <div id="modelsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modelsTitle" hidden>
   <div class="card">
     <div class="row">
-      <h3 id="modelsTitle">Модели</h3>
+      <h3 id="modelsTitle">Выбор модели</h3>
       <div class="spacer"></div>
-      <button data-close="modelsModal">Закрыть</button>
+      <button data-close="modelsModal" class="icon-button" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
     </div>
-    <input id="modelSearch" type="search" aria-label="Поиск модели" placeholder="Найти модель или поставщика">
     <div class="catalog-tools">
-      <div class="mode-tabs" role="group" aria-label="Тип модели">
-        <button type="button" data-model-type="all" aria-pressed="true">Все</button>
-        <button type="button" data-model-type="chat" aria-pressed="false">Текст</button>
-        <button type="button" data-model-type="images" aria-pressed="false">Изображения</button>
+      <div class="model-search">
+        <svg class="icon" aria-hidden="true"><use href="#search"/></svg>
+        <input id="modelSearch" type="search" aria-label="Поиск модели или поставщика" placeholder="Модель или поставщик" autocomplete="off" autocapitalize="off" spellcheck="false" aria-controls="modelList">
+      </div>
+      <button id="catalogFilters" aria-expanded="false" aria-controls="modelFilters" aria-label="Фильтры и сортировка" title="Фильтры и сортировка">
+        <svg class="icon" aria-hidden="true"><use href="#tune"/></svg>
+        <span>Фильтры</span><b id="filterCount" hidden></b>
+      </button>
+      <div id="modelFilters" class="model-filters" hidden>
+        <label>Тариф<select id="modelTierFilter"><option value="all">Все тарифы</option></select></label>
+        <label>Сортировка
+          <select id="modelSort">
+            <option value="version">По версиям</option>
+            <option value="name">Название от А до Я</option>
+            <option value="costAsc">Сначала дешевле</option>
+            <option value="costDesc">Сначала дороже</option>
+          </select>
+        </label>
+        <label>Варианты моделей
+          <select id="modelVariants">
+            <option value="group">Сгруппировать</option>
+            <option value="all">Показать отдельно</option>
+            <option value="base">Только основные</option>
+          </select>
+        </label>
+        <label class="check" id="hideUnavailableLabel"><input type="checkbox" id="hideUnavailable">Скрыть недоступные</label>
+        <button type="button" id="resetFilters">Сбросить фильтры</button>
       </div>
     </div>
-    <details id="catalogFilters"><summary>Фильтры и сортировка</summary>
-    <div class="model-filters">
-      <select id="modelTierFilter" aria-label="Тариф моделей">
-        <option value="all">Все тарифы</option>
-        <option value="Free">Только Free</option>
-        <option value="Basic">Только Basic</option>
-        <option value="Plus">Только Plus</option>
-        <option value="Pro">Только Pro</option>
-      </select>
-
-      <select id="modelSort" aria-label="Сортировка внутри групп">
-        <option value="version">Версии: новые номера выше</option>
-        <option value="name">Название: А–Я</option>
-        <option value="costAsc">Множитель: по возрастанию</option>
-        <option value="costDesc">Множитель: по убыванию</option>
-      </select>
+    <div class="mode-tabs" role="group" aria-label="Тип модели">
+      <button type="button" data-model-type="all" aria-pressed="true">Все</button>
+      <button type="button" data-model-type="chat" aria-pressed="false">Текст</button>
+      <button type="button" data-model-type="images" aria-pressed="false">Изображения</button>
+      <button type="button" data-model-type="favorites" aria-label="Избранное" title="Избранное" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#favorite"/></svg><span>Избранное</span></button>
     </div>
-
-    <label class="check">
-      <input id="modelVariants" type="checkbox" checked>
-      Показывать варианты @cc, @main и другие
-    </label>
-    </details>
-    <div id="modelCount" class="meta" role="status"></div>
-    <div id="modelList"></div>
+    <div class="catalog-body">
+      <div class="providers">
+        <h4>Поставщики</h4>
+        <div id="providerList" role="group" aria-label="Поставщики"></div>
+      </div>
+      <div class="catalog-results">
+        <div class="catalog-meta">
+          <select id="modelProvider" aria-label="Поставщик"><option value="">Все поставщики</option></select>
+          <span id="modelCount" role="status"></span>
+          <button id="quotaSort" title="Сортировать по расходу квоты" aria-label="Сортировать по расходу квоты">Расход <span aria-hidden="true">↕</span></button>
+        </div>
+        <div id="modelList" role="group" aria-label="Модели"></div>
+        <div id="modelPriceNote" hidden>≈ Расход указан приблизительно. Не удалось проверить цены.</div>
+      </div>
+    </div>
   </div>
 </div>
 
-<div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-label="Настройки" hidden>
+<div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
   <div class="card">
     <div class="row">
-      <h3>Настройки</h3><div class="spacer"></div>
-      <button data-close="settingsModal">Закрыть</button>
+      <button type="button" class="icon-button" id="hubHome" title="К разделам" aria-label="К разделам" hidden><svg class="icon" aria-hidden="true" style="transform:rotate(-90deg)"><use href="#arrow"/></svg></button>
+      <h3 id="settingsTitle">Настройки</h3><div class="spacer"></div>
+      <button data-close="settingsModal" class="icon-button" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
     </div>
     <nav class="settings-hub" aria-label="Разделы настроек">
-      <button type="button" data-hub="chat"><strong>Параметры чата</strong><small>Личность, контекст и температура</small></button>
-      <button type="button" data-hub="models"><strong>Модели</strong><small>Текст и изображения</small></button>
-      <button type="button" data-hub="key"><strong>Ключ API</strong><small>Подключение к шлюзу</small></button>
-      <button type="button" data-hub="appearance"><strong>Оформление</strong><small>Темы и размер интерфейса</small></button>
-      <button type="button" data-hub="studio"><strong>Студия</strong><small>Обои и стартовый экран</small></button>
-      <button type="button" id="updateApp"><strong>Обновить</strong><small>Проверить новую версию на GitHub</small></button>
+      <button type="button" data-hub="chat"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg><strong>Параметры чата</strong><small>Личность, контекст и температура</small></button>
+      <button type="button" data-hub="models"><svg class="icon" aria-hidden="true"><use href="#layers"/></svg><strong>Модели</strong><small>Текст и изображения</small></button>
+      <button type="button" data-hub="key"><svg class="icon" aria-hidden="true"><use href="#key"/></svg><strong>Ключ API</strong><small>Подключение к шлюзу</small></button>
+      <button type="button" data-hub="appearance"><svg class="icon" aria-hidden="true"><use href="#contrast"/></svg><strong>Оформление</strong><small>Темы, анимация и компактный режим</small></button>
+      <button type="button" data-hub="studio"><svg class="icon" aria-hidden="true"><use href="#picture"/></svg><strong>Студия</strong><small>Обои, свои цвета и стартовый экран</small></button>
+      <button type="button" id="updateApp"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg><strong>Обновить</strong><small>Проверить новую версию на GitHub</small></button>
     </nav>
     <p id="updateStatus" role="status" class="meta" hidden></p>
-    <div id="hubSectionBar" hidden><button type="button" id="hubHome">← К разделам</button></div>
     <div id="hubChatPanel" data-hub-panel="chat" hidden>
-    <div class="row">
-      <select id="personaSelect"></select>
-      <button id="personaNew">+</button>
-      <button id="personaDelete">Удалить</button>
-    </div>
-    <label>Название</label><input id="personaName">
-    <label>Системный промпт</label>
-    <textarea id="personaPrompt" rows="5"></textarea>
-    <label>Обо мне</label><textarea id="aboutInput" rows="3"></textarea>
+      <label for="personaSelect">Личность</label>
+      <div class="row">
+        <select id="personaSelect"></select>
+        <button id="personaNew" aria-label="Добавить личность" title="Добавить личность">+</button>
+        <button id="personaDelete">Удалить</button>
+      </div>
+      <label for="personaName">Название</label><input id="personaName">
+      <label for="personaPrompt">Системный промпт</label>
+      <textarea id="personaPrompt" rows="5"></textarea>
+      <label for="aboutInput">Обо мне</label><textarea id="aboutInput" rows="3"></textarea>
 
-    <label class="check">
-      <input id="formatHint" type="checkbox">
-      Подсказка форматирования для текстовых моделей
-    </label>
-    <label class="check">
-      <input id="autoTemperature" type="checkbox">
-      Температура по умолчанию
-    </label>
-    <label>Температура: <span id="temperatureValue"></span></label>
-    <input id="temperature" type="range" min="0" max="2" step="0.1">
+      <label class="check">
+        <input id="formatHint" type="checkbox">
+        Подсказка форматирования для текстовых моделей
+      </label>
+      <label class="check">
+        <input id="autoTemperature" type="checkbox">
+        Температура по умолчанию
+      </label>
+      <label for="temperature">Температура: <span id="temperatureValue"></span></label>
+      <input id="temperature" type="range" min="0" max="2" step="0.1">
 
-    <hr>
-    <label for="textHistory">Контекст текстовой модели</label>
-    <select id="textHistory">
-      <option value="all">Вся переписка</option>
-      <option value="recent">Последние 12 запросов</option>
-      <option value="current">Только текущий запрос</option>
-    </select>
-    <label for="imageContext">Контекст изображений в новых чатах</label>
-    <select id="imageContext">
-      <option value="history">Текст переписки и текущие вложения</option>
-      <option value="current">Только текущий запрос и его вложения</option>
-    </select>
-
+      <hr>
+      <label for="textHistory">Контекст текстовой модели</label>
+      <select id="textHistory">
+        <option value="all">Вся переписка</option>
+        <option value="recent">Последние 12 запросов</option>
+        <option value="current">Только текущий запрос</option>
+      </select>
+      <label for="imageContext">Контекст изображений в новых чатах</label>
+      <select id="imageContext">
+        <option value="history">Текст переписки и текущие вложения</option>
+        <option value="current">Только текущий запрос и его вложения</option>
+      </select>
     </div>
     <div id="hubKeyPanel" data-hub-panel="key" hidden>
       <p id="keyVaultStatus" class="meta">Проверка состояния ключа…</p>
       <label for="apiKeyInput">Введите API-ключ</label>
-      <input id="apiKeyInput" type="password" autocomplete="new-password">
-      <div class="row"><button id="saveApiKey">Сохранить ключ</button><button id="deleteApiKey">Удалить ключ</button></div>
+      <input id="apiKeyInput" type="password" autocomplete="new-password" aria-describedby="keyFeedback">
+      <div class="row"><button id="saveApiKey" class="primary">Сохранить ключ</button><button id="deleteApiKey">Удалить ключ</button></div>
+      <p id="keyFeedback" role="status" class="meta"></p>
       <p id="keyStorageInfo" class="meta"></p>
     </div>
   </div>
@@ -187,7 +244,7 @@
     <div class="row">
       <h3>Диагностика</h3><div class="spacer"></div>
       <button id="copyDiagnostic">Копировать</button>
-      <button data-close="diagnosticModal">Закрыть</button>
+      <button data-close="diagnosticModal" class="icon-button" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
     </div>
     <pre id="diagnosticText"></pre>
   </div>
@@ -199,7 +256,7 @@
       <button id="downloadPreview">Скачать</button>
       <button id="referencePreview">В референсы</button>
       <div class="spacer"></div>
-      <button data-close="previewModal">Закрыть</button>
+      <button data-close="previewModal" class="icon-button" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
     </div>
     <img id="previewImage" alt="Изображение">
     <p class="meta">
