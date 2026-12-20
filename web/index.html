@@ -63,7 +63,11 @@
 <main>
   <header>
     <button id="menuButton" class="icon-button" aria-label="Показать историю" title="Показать историю" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#panel"/></svg></button>
-    <button id="modelButton" aria-haspopup="dialog" aria-controls="modelsModal"><svg class="icon" id="imageModelIcon" aria-hidden="true" hidden><use href="#picture"/></svg><strong id="modelName">Выбрать модель</strong></button>
+    <button id="modelButton" aria-haspopup="dialog" aria-controls="modelsModal">
+      <svg class="icon" id="imageModelIcon" aria-hidden="true" hidden><use href="#picture"/></svg>
+      <strong id="modelName">Выбрать модель</strong>
+      <span id="currentModelStatus" class="model-status" hidden></span>
+    </button>
     <div class="spacer"></div>
     <button id="newShortcut" class="icon-button" aria-label="Новый чат" title="Новый чат"><svg class="icon" aria-hidden="true"><use href="#write"/></svg></button>
     <button id="settingsButton" class="icon-button" title="Настройки" aria-label="Настройки" aria-haspopup="dialog" aria-controls="settingsModal"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg><span class="settings-label">Настройки</span></button>
@@ -120,6 +124,8 @@
     <div class="row">
       <h3 id="modelsTitle">Выбор модели</h3>
       <div class="spacer"></div>
+      <span id="catalogTime" role="status"></span>
+      <button type="button" id="refreshModels" class="icon-button" aria-label="Обновить статусы моделей" title="Обновить статусы моделей"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
       <button data-close="modelsModal" class="icon-button" aria-label="Закрыть" title="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
     </div>
     <div class="catalog-tools">
@@ -148,7 +154,17 @@
             <option value="base">Только основные</option>
           </select>
         </label>
-        <label class="check" id="hideUnavailableLabel"><input type="checkbox" id="hideUnavailable">Скрыть недоступные</label>
+        <label>Статус
+          <select id="modelStatusFilter">
+            <option value="all">Все статусы</option>
+            <option value="hideUnavailable">Скрыть недоступные</option>
+            <option value="operational">Работают</option>
+            <option value="available">Доступны без статуса</option>
+            <option value="degraded">Есть сбои</option>
+            <option value="unavailable">Недоступны</option>
+            <option value="unknown">Нет данных о работе</option>
+          </select>
+        </label>
         <button type="button" id="resetFilters">Сбросить фильтры</button>
       </div>
     </div>
@@ -170,7 +186,7 @@
           <button id="quotaSort" title="Сортировать по расходу квоты" aria-label="Сортировать по расходу квоты">Расход <span aria-hidden="true">↕</span></button>
         </div>
         <div id="modelList" role="group" aria-label="Модели"></div>
-        <div id="modelPriceNote" hidden>≈ Расход указан приблизительно. Не удалось проверить цены.</div>
+        <div id="catalogWarning" role="status" hidden></div>
       </div>
     </div>
   </div>

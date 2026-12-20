@@ -151,6 +151,7 @@ def load_catalog():
             "tier": tier,
             "img": kind == "Images",
             "available": None,
+            "route_status": None,
         })
 
     return records
@@ -242,9 +243,11 @@ def records_from_api(entries, previous=None, plan_info=None):
             multiplier = None
         if identifier == "rplab/preset":
             multiplier = None
+        # У вариантов одной модели независимые статусы. Не переносим их
+        # с базовой модели или из предыдущего ответа при отсутствии поля.
         available = entry.get("is_available")
-        if not isinstance(available, bool):
-            available = True
+        status = route.get("status")
+        status = status.strip().lower() if isinstance(status, str) else None
         result.append({
             "id": identifier, "name": name, "base": base,
             "provider": provider, "variant": variant if separator else "",
@@ -252,7 +255,9 @@ def records_from_api(entries, previous=None, plan_info=None):
             "tier": plan.get("plan") or (known.get("tier", "Unknown") if known else "Unknown"),
             "plan": plan.get("plan") or (known.get("tier") if known else "Unknown"),
             "daily_tokens": plan.get("daily_tokens", (known or {}).get("daily_tokens")),
-            "img": model_type == "Images", "available": available,
+            "img": model_type == "Images",
+            "available": available if isinstance(available, bool) else None,
+            "route_status": status or None,
             "live": True,
             "context_tokens": context_tokens or (known or {}).get("context_tokens"),
             "max_output_tokens": output_tokens or (known or {}).get("max_output_tokens"),

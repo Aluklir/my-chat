@@ -126,6 +126,21 @@ header {
 #modelButton:hover:not(:disabled), #settingsButton:hover:not(:disabled) {background: var(--theme-glow)}
 #modelName {font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
 #imageModelIcon {color: var(--accent)}
+.model-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--dim);
+}
+.model-status::before {content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor}
+.model-status[data-status="operational"] {color: #82dbb1; color: light-dark(#196644, #82dbb1)}
+.model-status[data-status="available"] {color: var(--accent)}
+.model-status:is([data-status="degraded"], [data-status="stale"]) {color: var(--theme-warning)}
+.model-status:is([data-status="unavailable"], [data-status="missing"]) {color: var(--error)}
+.model-status:is([data-status="unknown"], [data-status="stale"])::before {background: none; border: 1.5px solid currentColor}
 #modelButton::after, #textModes label::after, .settings-hub button::after {
   content: "";
   width: 6px;
@@ -408,6 +423,8 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
   padding-bottom: 14px;
 }
 #modelsModal .card > :not(.catalog-body) {flex: none}
+#catalogTime {font-size: 13px; font-variant-numeric: tabular-nums; color: var(--dim)}
+#refreshModels[aria-disabled="true"] {opacity: .55; cursor: progress}
 .catalog-tools {display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px}
 .model-search {position: relative}
 .model-search .icon {position: absolute; top: 50%; left: 13px; transform: translateY(-50%); color: var(--dim); pointer-events: none}
@@ -435,8 +452,7 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
 }
 #modelFilters label {margin: 0; font-size: 13px}
 #modelFilters select {display: block; margin-top: 5px; font-size: 14px; color: var(--text); min-height: 42px; padding: 6px}
-#modelFilters .check {grid-column: 1/3}
-#resetFilters {grid-column: 3; justify-self: end; border: 0; padding: 5px 8px; color: var(--accent); font-size: 14px}
+#resetFilters {grid-column: 3; justify-self: end; align-self: end; border: 0; padding: 5px 8px; min-height: 42px; color: var(--accent); font-size: 14px}
 .mode-tabs {display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-top: 8px}
 .mode-tabs button {
   display: inline-flex;
@@ -483,7 +499,7 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
 #quotaSort {flex: none; padding: 5px 0 5px 6px; min-height: 36px; border: 0; color: var(--dim); background: transparent}
 #quotaSort:hover, #quotaSort[aria-pressed="true"] {color: var(--accent)}
 #quotaSort span {display: inline-block; width: 14px; text-align: center; font-size: 16px}
-#modelPriceNote {color: var(--theme-warning); font-size: 13px; padding: 8px 6px 0}
+#catalogWarning {color: var(--theme-warning); font-size: 13px; padding: 8px 6px 0}
 .model-row {position: relative; display: flex; align-items: center; border-radius: 12px; margin-bottom: 2px}
 .model-row:hover {background: var(--theme-glow)}
 .model-row.selected {background: var(--theme-selected)}
@@ -505,7 +521,7 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
 .model-info {flex: 1; min-width: 0}
 .model-info strong {display: block; font-size: 15px; font-weight: 550}
 .model-info small {display: block; color: var(--dim); font-size: 13px; margin-top: 2px}
-.model-info .unavailable {color: var(--theme-warning)}
+.model-info .model-status {margin-left: 9px; font-size: inherit}
 .model-price {flex: 0 0 var(--price-width); text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--text)}
 .star {width: var(--star-width); height: 44px}
 .star .icon {width: 19px; height: 19px; stroke-width: 1.6}
@@ -611,11 +627,12 @@ footer {position: relative; flex: none; padding: 8px var(--gutter) 24px}
 }
 @media (max-width: 630px) {
   .model-filters {grid-template-columns: repeat(2, minmax(0, 1fr))}
-  #modelFilters label:nth-child(3), #modelFilters .check {grid-column: 1/-1}
   #resetFilters {grid-column: 1/-1; justify-self: start}
 }
 @media (max-width: 520px) {
   #modelsModal .card {padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right))}
+  #modelsTitle {font-size: 18px}
+  #catalogTime, #currentModelStatus {font-size: 12px}
   #catalogFilters {position: relative; padding: 0 12px}
   #catalogFilters span, .mode-tabs span {display: none}
   #filterCount {position: absolute; right: 0; top: -5px; line-height: 19px}

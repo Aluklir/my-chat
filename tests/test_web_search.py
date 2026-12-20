@@ -123,6 +123,18 @@ class SearchTests(unittest.TestCase):
         self.assertEqual([i['mult'] for i in items], [0, None, 0.85])
         self.assertEqual(items[0]['tier'], 'Free')
 
+    def test_route_status_is_independent_of_access_and_other_variants(self):
+        items = records_from_api([
+            {"id": "a/test", "is_available": True, "route": {"status": "operational"}},
+            {"id": "a/test@pool", "is_available": True, "route": {"status": "degraded"}},
+            {"id": "a/test@old", "is_available": False, "route": {"status": "unknown"}},
+            {"id": "a/test@new", "is_available": True},
+            {"id": "a/test@bad", "is_available": "false", "route": {"status": {}}},
+        ], previous={"a/test@new": {"route_status": "operational"}})
+        self.assertEqual([(i["available"], i["route_status"]) for i in items], [
+            (True, "operational"), (True, "degraded"), (False, "unknown"), (True, None), (None, None),
+        ])
+
 
 class ChatTests(unittest.TestCase):
     @classmethod
@@ -266,7 +278,8 @@ class ChatTests(unittest.TestCase):
         def prices(n):
             return response({'data':[{'id':'a/new','token_multiplier':n}]})
         with patch.multiple(self.chat, MODEL_SOURCE='bundled', MODEL_FIRST_PAGE=True, MODEL_LAST_REFRESH=0,
-                            BASE='http://localhost/v1', MODELS=[], MODEL_MAP={}, IMG_IDS=set()), patch.object(
+                            MODEL_NEXT_POLL=0, MODEL_IDS=set(), BASE='http://localhost/v1',
+                            MODELS=[], MODEL_MAP={}, IMG_IDS=set()), patch.object(
                 self.chat.urllib.request, 'urlopen', side_effect=[prices(1), prices(0), OSError('offline')]) as get:
             self.chat.refresh_models(force=True)
             self.assertEqual(self.chat.visit_models()['models'][0]['mult'], 1)
@@ -275,3 +288,53 @@ class ChatTests(unittest.TestCase):
             self.assertTrue(cached['stale'])
             self.assertEqual(cached['models'][0]['mult'], 0)
             self.assertEqual(get.call_count, 3)
+
+    def test_model_poll_shares_results_and_recovers(self):
+        def catalog(status):
+            return response({"data": [{"id": "a/test", "is_available": True,
+                                       "route": {"status": status}, "token_multiplier": 2}]})
+
+        def get_models(query):
+            with urlopen(self.base + "/api/models?" + query, timeout=5) as reply:
+                return json.load(reply)
+
+        with patch.multiple(self.chat, MODEL_SOURCE="bundled", MODEL_FIRST_PAGE=True, MODEL_LAST_REFRESH=0,
+                            MODEL_NEXT_POLL=0, MODEL_IDS=set(), BASE="http://localhost/v1",
+                            MODELS=[], MODEL_MAP={}, IMG_IDS=set()), patch.object(
+                self.chat.urllib.request, "urlopen", side_effect=[catalog("degraded"), OSError("offline"),
+                                                                 catalog("operational")]) as get:
+            self.chat.refresh_models(force=True)
+            initial = get_models("visit=1")
+            self.assertEqual(initial["models"][0]["route_status"], "degraded")
+            self.assertGreater(initial["updated"], 0)
+            self.assertTrue(0 < initial["poll_after"] <= self.chat.MODEL_POLL_SECONDS)
+            self.assertEqual(get_models("poll=1")["updated"], initial["updated"])
+            self.assertEqual(get.call_count, 1)
+            self.chat.MODEL_NEXT_POLL = 0
+            cached = get_models("poll=1")
+            self.assertTrue(cached["stale"])
+            self.assertEqual(cached["updated"], initial["updated"])
+            self.assertIsNone(cached["models"][0]["route_status"])
+            self.assertIsNone(cached["models"][0]["available"])
+            self.assertEqual(cached["models"][0]["mult"], 2)
+            self.assertTrue(get_models("poll=1")["stale"])
+            self.assertEqual(get.call_count, 2)
+            fresh = get_models("visit=1")
+            self.assertFalse(fresh["stale"])
+            self.assertEqual(fresh["models"][0]["route_status"], "operational")
+            self.assertEqual(get.call_count, 3)
+
+    def test_startup_cache_does_not_report_old_status(self):
+        saved = {"updated": 123456, "models": [{"id": "a/test", "available": True,
+                                               "route_status": "operational", "live": True}]}
+        with patch.multiple(self.chat, MODEL_SOURCE="bundled", MODEL_FIRST_PAGE=True, MODEL_LAST_REFRESH=0,
+                            MODEL_NEXT_POLL=0, MODELS=[], MODEL_MAP={}, IMG_IDS=set()), patch.object(
+                self.chat, "_read_model_cache", return_value=saved), patch.object(
+                self.chat.urllib.request, "urlopen", side_effect=OSError("offline")):
+            cached = self.chat.visit_models()
+            self.assertTrue(cached["stale"])
+            self.assertEqual(cached["updated"], saved["updated"])
+            model = cached["models"][0]
+            self.assertIsNone(model["available"])
+            self.assertIsNone(model["route_status"])
+            self.assertFalse(model["live"])

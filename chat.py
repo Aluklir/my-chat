@@ -153,6 +153,8 @@ from models_catalog import (
 MODEL_CACHE = os.path.join(DATA, "models-cache.json")
 MODEL_LOCK = threading.RLock()
 MODEL_LAST_REFRESH = 0.0
+MODEL_POLL_SECONDS = 60
+MODEL_NEXT_POLL = 0.0
 MODEL_SOURCE = "bundled"
 MODEL_FIRST_PAGE = True
 MODEL_IDS = set()
@@ -172,10 +174,11 @@ def _write_model_cache(payload):
     except OSError:
         pass
 
-def refresh_models(force=False, prices_only=False):
+def refresh_models(force=False, reuse_plans=False):
     global MODELS, MODEL_MAP, IMG_IDS, MODEL_LAST_REFRESH, MODEL_SOURCE, MODEL_IDS
+    global MODEL_NEXT_POLL
     with MODEL_LOCK:
-        if not force and MODEL_LAST_REFRESH:
+        if not force and time.monotonic() < MODEL_NEXT_POLL:
             return MODELS
         try:
             request = urllib.request.Request(
@@ -194,7 +197,7 @@ def refresh_models(force=False, prices_only=False):
             ids = {item["id"] for item in entries
                    if isinstance(item, dict) and isinstance(item.get("id"), str)}
             if BASE == "https://api.rout.my/v1" and (
-                not prices_only or MODEL_SOURCE != "live" or ids - MODEL_IDS
+                not reuse_plans or MODEL_SOURCE != "live" or ids - MODEL_IDS
             ):
                 plans = load_public_plans()
             live = records_from_api(entries, old, plans)
@@ -212,11 +215,16 @@ def refresh_models(force=False, prices_only=False):
                 items = cached.get("models")
                 if isinstance(items, list) and items and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in items):
                     MODELS = items
-                    MODEL_LAST_REFRESH = cached.get("updated", 0)
+                    updated = cached.get("updated")
+                    MODEL_LAST_REFRESH = updated if type(updated) in (float, int) and 0 < updated <= time.time() else 0
                     MODEL_SOURCE = "cache"
             elif MODEL_SOURCE == "live":
                 MODEL_SOURCE = "cache"
+            if MODEL_SOURCE == "cache":
+                # Сохраняем каталог и цены, но старые статусы уже не достоверны.
+                MODELS = [dict(item, available=None, route_status=None, live=False) for item in MODELS]
             print("[models] refresh failed: %s" % safe_detail(exc, 300), flush=True)
+        MODEL_NEXT_POLL = time.monotonic() + MODEL_POLL_SECONDS
         MODEL_MAP = {item["id"]: item for item in MODELS}
         IMG_IDS = {item["id"] for item in MODELS if item.get("img")}
         return MODELS
@@ -251,14 +259,20 @@ def load_public_plans():
     return plan_info
 
 
-def visit_models():
+def visit_models(poll=False):
     global MODEL_FIRST_PAGE
     with MODEL_LOCK:
-        # Reuse the startup request only for the first page opened immediately after it.
-        if not (MODEL_FIRST_PAGE and MODEL_SOURCE == "live" and time.time() - MODEL_LAST_REFRESH < 20):
-            refresh_models(force=True, prices_only=True)
+        # Фоновые проверки всех вкладок используют один результат в течение минуты.
+        if poll:
+            refresh_models(reuse_plans=True)
+        elif not (MODEL_FIRST_PAGE and MODEL_SOURCE == "live" and time.time() - MODEL_LAST_REFRESH < 20):
+            refresh_models(force=True, reuse_plans=True)
         MODEL_FIRST_PAGE = False
-        return {"models": MODELS, "stale": MODEL_SOURCE != "live"}
+        return {
+            "models": MODELS, "stale": MODEL_SOURCE != "live",
+            "updated": MODEL_LAST_REFRESH,
+            "poll_after": max(1, math.ceil(MODEL_NEXT_POLL - time.monotonic())),
+        }
 
 
 try:
@@ -1183,12 +1197,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/models":
             params = urllib.parse.parse_qs(parsed_request.query)
-            if params.get("visit") == ["1"]:
+            poll = params.get("poll") == ["1"]
+            if poll or params.get("visit") == ["1"]:
                 try:
                     self.check_origin()
                 except ValueError as exc:
                     return self.fail(403, exc)
-                return self.json(200, visit_models())
+                return self.json(200, visit_models(poll=poll))
             force = params.get("refresh") == ["1"]
             if force:
                 refresh_models(force=True)
@@ -1198,7 +1213,8 @@ class Handler(BaseHTTPRequestHandler):
                 "source": MODEL_SOURCE,
                 "updated": MODEL_LAST_REFRESH,
                 "count": len(MODELS),
-                "mode": "startup",
+                "mode": "poll",
+                "poll_seconds": MODEL_POLL_SECONDS,
             })
         if path == "/api/search":
             return self.web_search(parsed_request.query)
